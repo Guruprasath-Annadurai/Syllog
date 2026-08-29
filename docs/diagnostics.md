@@ -1,7 +1,8 @@
 # Syllog Compiler Diagnostics
 
-The `syllog-compiler` crate exposes `compile(filename, source) -> Compilation`.
-It runs the front end in this order:
+The `syllog-compiler` crate exposes `compile(filename, source) -> Compilation`
+for front-end tooling and `compile_executable(filename, source) -> Compilation`
+for strict execution. It runs the front end in this order:
 
 ```text
 parse -> validate -> resolve -> type_check -> ownership -> effect_check
@@ -13,6 +14,11 @@ ownership phase runs after type checking; effect checking runs only when HIR
 lowering is eligible. The internal compilation result retains the AST and symbol
 table for later stages. `completed_phases` means a phase was attempted, not that
 it emitted no errors, and a failed prerequisite can prevent a later phase.
+
+Strict compilation continues through `hir_lower`, `async_lower`,
+`executable_check`, `mir_lower`, and `mir_verify`. `syllog check`, build, and run
+use this path. Syntax accepted by editor tooling can therefore still receive a
+source-spanned parsed-but-not-executable diagnostic from the CLI.
 
 The default terminal renderer prints the stable code, message, source location,
 relevant source line, primary underline, and originating phase:
@@ -74,6 +80,11 @@ branch on `schema_version` before assuming fields added by a future schema.
 | `SYL1101` | Pipeline agent reference is malformed or does not name a declared agent. |
 | `SYL1201` | Provider or model definition is malformed. |
 | `SYL1202` | Fallback is not an array or contains a malformed provider definition. |
+| `SYL3003` | Parsed and typed HIR is outside the closed Syllog 0.1 executable profile. |
+| `SYL3004` | A compiler pipeline invariant failed; compilation stops without backend execution. |
+| `SYL3101` | HIR cannot be represented by executable MIR. |
+| `SYL3102` | Compiler-produced MIR failed mandatory verification. |
+| `SYL3201` | Experimental async lowering retained a borrowed value or produced an invalid frame graph. |
 
 ## Validation contract
 

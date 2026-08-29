@@ -1,6 +1,6 @@
 //! Compilation phase and diagnostic rendering behavior.
 
-use syllog_compiler::{CompilationPhase, EditorReport, compile, render_human};
+use syllog_compiler::{CompilationPhase, EditorReport, compile, compile_executable, render_human};
 
 #[test]
 fn successful_compilation_runs_every_frontend_phase() {
@@ -94,4 +94,116 @@ fn editor_report_has_a_versioned_machine_only_schema() {
     assert_eq!(json["diagnostics"][0]["range"]["start"]["column"], 4);
     assert!(json.get("ast").is_none());
     assert!(json.get("symbols").is_none());
+}
+
+#[test]
+fn executable_compilation_traces_source_through_verified_mir() {
+    let compilation = compile_executable("main.syl", "fn main() -> U64 { 42 }");
+
+    assert!(compilation.success(), "{:#?}", compilation.diagnostics);
+    assert_eq!(
+        compilation.completed_phases,
+        [
+            CompilationPhase::Parse,
+            CompilationPhase::Validate,
+            CompilationPhase::Resolve,
+            CompilationPhase::TypeCheck,
+            CompilationPhase::Ownership,
+            CompilationPhase::EffectCheck,
+            CompilationPhase::HirLower,
+            CompilationPhase::AsyncLower,
+            CompilationPhase::ExecutableCheck,
+            CompilationPhase::MirLower,
+            CompilationPhase::MirVerify,
+        ]
+    );
+}
+
+#[test]
+fn executable_compilation_rejects_experimental_async_semantics() {
+    let source = "fn ready() -> U64 { 1 } async fn job() -> U64 { await ready() }";
+    let compilation = compile_executable("async.syl", source);
+
+    assert!(!compilation.success());
+    let diagnostic = compilation
+        .diagnostics
+        .iter()
+        .find(|diagnostic| diagnostic.code == "SYL3003")
+        .expect("prototype async metadata must not pass the executable gate");
+    assert_eq!(diagnostic.phase, CompilationPhase::ExecutableCheck);
+    assert!(diagnostic.message.contains("async functions"));
+}
+
+#[test]
+fn executable_compilation_rejects_backend_divergent_reference_values() {
+    let source = "fn inspect(value: U64) -> U64 { let borrowed: &U64 = &value value }";
+    let compilation = compile_executable("borrow.syl", source);
+
+    assert!(!compilation.success());
+    let diagnostic = compilation
+        .diagnostics
+        .iter()
+        .find(|diagnostic| {
+            diagnostic.code == "SYL3003" && diagnostic.message.contains("reference values")
+        })
+        .expect("reference ABI divergence must fail closed");
+    assert_eq!(diagnostic.phase, CompilationPhase::ExecutableCheck);
+    assert!(diagnostic.message.contains("reference values"));
+}
+
+#[test]
+fn executable_compilation_rejects_parsed_but_non_executable_expressions() {
+    let source = "struct Pair { left: U64 right: U64 } fn read(value: Pair) -> U64 { value.left }";
+    let compilation = compile_executable("field.syl", source);
+
+    assert!(!compilation.success());
+    let diagnostic = compilation
+        .diagnostics
+        .iter()
+        .find(|diagnostic| {
+            diagnostic.code == "SYL3003" && diagnostic.message.contains("field expressions")
+        })
+        .expect("field access must fail explicitly at the executable gate");
+    assert_eq!(diagnostic.phase, CompilationPhase::ExecutableCheck);
+    assert_eq!(diagnostic.file, "field.syl");
+    assert_eq!(
+        &source[diagnostic.span.start..diagnostic.span.end],
+        "value.left"
+    );
+    assert!(diagnostic.message.contains("field expressions"));
+}
+
+#[test]
+fn executable_compilation_reports_async_frame_safety_failures() {
+    let source = "fn ready() -> U64 { 1 } async fn bad(value: Str) -> U64 { await ready() }";
+    let compilation = compile_executable("async-borrow.syl", source);
+
+    assert!(!compilation.success());
+    let diagnostic = compilation
+        .diagnostics
+        .iter()
+        .find(|diagnostic| diagnostic.code == "SYL3201")
+        .expect("borrowed async frame must be a source diagnostic");
+    assert_eq!(diagnostic.phase, CompilationPhase::AsyncLower);
+    assert_eq!(diagnostic.file, "async-borrow.syl");
+    assert!(diagnostic.message.contains("retains borrowed locals"));
+}
+
+#[test]
+fn executable_compilation_rejects_domain_metadata_without_runtime_lowering() {
+    let source = r#"
+agent route { provider: "mock" model: "model" context_window: 128 }
+pipeline flow { agent: route stream: true }
+"#;
+    let compilation = compile_executable("agent.syl", source);
+
+    assert!(!compilation.success());
+    assert!(
+        compilation.diagnostics.iter().any(|diagnostic| {
+            diagnostic.code == "SYL3003"
+                && diagnostic.message.contains("have no 0.1 runtime lowering")
+        }),
+        "{:#?}",
+        compilation.diagnostics
+    );
 }

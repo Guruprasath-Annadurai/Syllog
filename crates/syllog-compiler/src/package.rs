@@ -121,6 +121,66 @@ pub fn compile_package(mut sources: Vec<PackageSource>) -> PackageCompilation {
     }
 }
 
+/// Compiles and links a package, then applies every target-neutral executable
+/// gate required by the Syllog 0.1 profile.
+#[must_use]
+pub fn compile_package_executable(sources: Vec<PackageSource>) -> PackageCompilation {
+    let mut compilation = compile_package(sources);
+    if !compilation.success() {
+        return compilation;
+    }
+    let Some(hir) = compilation.hir.as_ref() else {
+        compilation.diagnostics.push(CompilerDiagnostic {
+            phase: CompilationPhase::HirLower,
+            diagnostic: Diagnostic {
+                code: "SYL3004".into(),
+                severity: Severity::Error,
+                message: "successful package compilation lost its linked HIR".into(),
+                file: "<package>".into(),
+                span: syllog_parser::Span::default(),
+            },
+        });
+        return compilation;
+    };
+    if let Err(error) = crate::lower_async_state_machines(hir) {
+        compilation.diagnostics.push(CompilerDiagnostic {
+            phase: CompilationPhase::AsyncLower,
+            diagnostic: Diagnostic {
+                code: "SYL3201".into(),
+                severity: Severity::Error,
+                message: error.to_string(),
+                file: "<package>".into(),
+                span: crate::async_error_span(hir, &error),
+            },
+        });
+        return compilation;
+    }
+    compilation.diagnostics.extend(
+        crate::validate_executable_subset("<package>", hir)
+            .into_iter()
+            .map(|diagnostic| CompilerDiagnostic {
+                phase: CompilationPhase::ExecutableCheck,
+                diagnostic,
+            }),
+    );
+    if has_errors(&compilation.diagnostics) {
+        return compilation;
+    }
+    if let Err(diagnostics) = crate::lower_to_mir(hir) {
+        compilation
+            .diagnostics
+            .extend(diagnostics.into_iter().map(|diagnostic| {
+                let phase = if diagnostic.code == "SYL3102" {
+                    CompilationPhase::MirVerify
+                } else {
+                    CompilationPhase::MirLower
+                };
+                CompilerDiagnostic { phase, diagnostic }
+            }));
+    }
+    compilation
+}
+
 fn parse_sources(
     sources: &[PackageSource],
     diagnostics: &mut Vec<CompilerDiagnostic>,
