@@ -54,8 +54,11 @@ to compare.
 ## Current boundary
 
 This milestone does not implement user-defined generics, traits, overloads,
-method lookup, implicit conversions, record literals, field-sensitive move
-paths, general lifetime constraint solving, or mutation through references.
+method lookup, implicit conversions, record literals, general lifetime
+constraint solving, or mutation through references. The experimental ownership
+pass implements named-field move paths and prefix-based loan overlap as specified
+by [RFC 0001](rfc/0001-field-sensitive-affine-places.md); fields remain outside
+the closed executable profile until partial-drop MIR and backend evidence land.
 Cross-file modules are linked package-wide. Affine ownership and effects are
 implemented for the documented safe subset; their exact limits are tracked in
 [`status/phase-8.md`](status/phase-8.md). Exhaustiveness does not yet diagnose unreachable arms or

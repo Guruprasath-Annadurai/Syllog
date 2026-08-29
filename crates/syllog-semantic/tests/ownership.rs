@@ -138,7 +138,7 @@ fn rejects_borrows_that_cross_await_suspension() {
     let diagnostics = codes(
         r"
         fn ready(value: &String) -> &String { value }
-        async fn unsafe_suspend(value: String) -> &String {
+async fn unsafe_suspend(value: String) -> &String {
             let borrowed = &value
             await ready(borrowed)
         }
@@ -204,6 +204,149 @@ fn inferred_bindings_preserve_affine_ownership() {
     );
     assert!(
         diagnostics.iter().any(|code| code == "SYL2602"),
+        "{diagnostics:?}"
+    );
+}
+
+#[test]
+fn moves_of_disjoint_struct_fields_are_independent() {
+    let diagnostics = codes(
+        r"
+        struct Pair { left: String right: String }
+        fn consume(value: String) {}
+        fn split(pair: Pair) {
+            consume(pair.left)
+            consume(pair.right)
+        }
+        ",
+    );
+    assert!(
+        !diagnostics.iter().any(|code| code.starts_with("SYL26")),
+        "{diagnostics:?}"
+    );
+}
+
+#[test]
+fn rejects_reusing_a_moved_field_and_moving_a_partial_aggregate() {
+    let repeated = codes(
+        r"
+        struct Pair { left: String right: String }
+        fn consume(value: String) {}
+        fn invalid(pair: Pair) {
+            consume(pair.left)
+            consume(pair.left)
+        }
+        ",
+    );
+    assert!(repeated.contains(&"SYL2602".into()), "{repeated:?}");
+
+    let aggregate = codes(
+        r"
+        struct Pair { left: String right: String }
+        fn consume_text(value: String) {}
+        fn consume_pair(value: Pair) {}
+        fn invalid(pair: Pair) {
+            consume_text(pair.left)
+            consume_pair(pair)
+        }
+        ",
+    );
+    assert!(aggregate.contains(&"SYL2602".into()), "{aggregate:?}");
+}
+
+#[test]
+fn permits_disjoint_field_loans_and_rejects_overlapping_loans() {
+    let disjoint = codes(
+        r"
+        struct Pair { left: String right: String }
+        fn inspect(left: &mut String, right: &mut String) {}
+        fn valid(pair: Pair) {
+            let left = &mut pair.left
+            let right = &mut pair.right
+            inspect(left, right)
+        }
+        ",
+    );
+    assert!(
+        !disjoint.iter().any(|code| code.starts_with("SYL26")),
+        "{disjoint:?}"
+    );
+
+    let overlapping = codes(
+        r"
+        struct Pair { left: String right: String }
+        fn inspect(root: &mut Pair, field: &String) {}
+        fn invalid(pair: Pair) {
+            let root = &mut pair
+            let field = &pair.left
+            inspect(root, field)
+        }
+        ",
+    );
+    assert!(overlapping.contains(&"SYL2603".into()), "{overlapping:?}");
+}
+
+#[test]
+fn a_field_cannot_move_while_its_overlapping_loan_is_live() {
+    let diagnostics = codes(
+        r"
+        struct Pair { left: String right: String }
+        fn keep(reference: &String, value: String) {}
+        fn invalid(pair: Pair) {
+            let borrowed = &pair.left
+            keep(borrowed, pair.left)
+        }
+        ",
+    );
+    assert!(diagnostics.contains(&"SYL2605".into()), "{diagnostics:?}");
+}
+
+#[test]
+fn inferred_field_bindings_keep_the_projected_affinity() {
+    let diagnostics = codes(
+        r"
+        struct Pair { text: String enabled: Bool }
+        fn invalid(pair: Pair) {
+            let text = pair.text
+            let first = text
+            let second = text
+            let enabled_once = pair.enabled
+            let enabled_twice = pair.enabled
+        }
+        ",
+    );
+    assert_eq!(
+        diagnostics
+            .iter()
+            .filter(|code| code.as_str() == "SYL2602")
+            .count(),
+        1,
+        "{diagnostics:?}"
+    );
+}
+
+#[test]
+fn branch_join_unions_partial_move_paths() {
+    let diagnostics = codes(
+        r"
+        struct Pair { left: String right: String }
+        fn consume(value: String) -> U64 { 0 }
+        fn invalid(pair: Pair, flag: Bool) {
+            let selected = match flag {
+                true => consume(pair.left),
+                false => 0,
+            }
+            consume(pair.left)
+            consume(pair.right)
+        }
+        ",
+    );
+    assert_eq!(
+        diagnostics
+            .iter()
+            .filter(|code| code.as_str() == "SYL2602")
+            .count(),
+        1,
         "{diagnostics:?}"
     );
 }
