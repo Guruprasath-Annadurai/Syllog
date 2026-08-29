@@ -354,14 +354,14 @@ pub struct GovernanceIssue {
 }
 
 /// Validates required governance documents and every Markdown file in the
-/// governance and architecture-decision directories.
+/// governance, architecture-decision, and language-RFC directories.
 ///
 /// # Errors
 ///
 /// Returns an I/O error when an existing governance path cannot be read.
 pub fn validate_governance(repository: &Path) -> io::Result<Vec<GovernanceIssue>> {
     let mut paths: BTreeSet<PathBuf> = REQUIRED_DOCUMENTS.iter().map(PathBuf::from).collect();
-    for directory in ["docs/governance", "docs/adr"] {
+    for directory in ["docs/governance", "docs/adr", "docs/rfc"] {
         let absolute = repository.join(directory);
         match fs::read_dir(&absolute) {
             Ok(entries) => {

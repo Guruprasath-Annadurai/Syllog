@@ -24,11 +24,12 @@ Rust-level memory-safety or general source-async claims.
 
 ## Ownership and borrowing
 
-- [x] Existing whole-local affine moves, lexical borrow conflicts, selected
-      region checks, conservative match joins, MIR use-after-move/double-drop
+- [x] Whole-local affine moves, lexical borrow conflicts, selected region
+      checks, conservative match joins, MIR use-after-move/double-drop
       verification, and drop insertion remain tested
-- [ ] Field-sensitive move paths and independently initialized projections
-- [ ] Field-sensitive shared/mutable loans and overlap calculation
+- [x] Experimental named-field move paths with conservative branch union
+- [x] Experimental named-field shared/mutable loans with prefix overlap
+- [ ] Independently initialized projections and partial initialization
 - [ ] Reborrow parent/child loan suspension and restoration
 - [ ] General region constraints, lifetime solving, variance, and subtyping
 - [ ] Loop source syntax and ownership fixed-point analysis
