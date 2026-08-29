@@ -3,6 +3,7 @@
 mod async_lower;
 pub mod database;
 mod effects;
+mod executable;
 pub mod hir;
 mod lower;
 mod mir_lower;
@@ -10,9 +11,10 @@ mod package;
 
 pub use async_lower::{AsyncLowerError, lower_async_state_machines};
 pub use effects::{EffectAnalysis, EffectError, analyze_effects};
+pub use executable::validate_executable_subset;
 pub use lower::lower_to_hir;
 pub use mir_lower::lower_to_mir;
-pub use package::{PackageCompilation, PackageSource, compile_package};
+pub use package::{PackageCompilation, PackageSource, compile_package, compile_package_executable};
 
 use serde::{Deserialize, Serialize};
 use std::fmt::Write as _;
@@ -36,6 +38,16 @@ pub enum CompilationPhase {
     Ownership,
     /// Whole-program effect inference and bound validation.
     EffectCheck,
+    /// Typed AST to HIR lowering.
+    HirLower,
+    /// Async HIR to resumable frame lowering and verification.
+    AsyncLower,
+    /// Typed HIR to control-flow MIR lowering.
+    MirLower,
+    /// Structural, typing, and ownership verification of produced MIR.
+    MirVerify,
+    /// Closed-profile validation shared by the reference execution paths.
+    ExecutableCheck,
 }
 
 impl std::fmt::Display for CompilationPhase {
@@ -47,6 +59,11 @@ impl std::fmt::Display for CompilationPhase {
             Self::TypeCheck => "type_check",
             Self::Ownership => "ownership",
             Self::EffectCheck => "effect_check",
+            Self::HirLower => "hir_lower",
+            Self::AsyncLower => "async_lower",
+            Self::MirLower => "mir_lower",
+            Self::MirVerify => "mir_verify",
+            Self::ExecutableCheck => "executable_check",
         })
     }
 }
@@ -176,6 +193,139 @@ pub fn compile(file: impl Into<String>, source: &str) -> Compilation {
         completed_phases,
         diagnostics,
     }
+}
+
+/// Runs the complete target-neutral Syllog 0.1 executable pipeline.
+///
+/// Unlike [`compile`], which intentionally exposes front-end analysis to
+/// editors and design tooling, this function rejects every construct that
+/// cannot be represented by verified MIR. It therefore provides the contract
+/// used by `syllog check`, `build`, and `run` before a backend is selected.
+#[must_use]
+pub fn compile_executable(file: impl Into<String>, source: &str) -> Compilation {
+    let mut compilation = compile(file, source);
+    if !compilation.success() {
+        return compilation;
+    }
+    let file = compilation.file.clone();
+    let (Some(ast), Some(symbols)) = (compilation.ast.as_ref(), compilation.symbols.as_ref())
+    else {
+        compilation.diagnostics.push(internal_pipeline_diagnostic(
+            &file,
+            "successful front-end compilation lost its AST or symbol table",
+        ));
+        return compilation;
+    };
+
+    compilation
+        .completed_phases
+        .push(CompilationPhase::HirLower);
+    let hir = match lower_to_hir(ast, symbols) {
+        Ok(hir) => hir,
+        Err(diagnostics) => {
+            compilation
+                .diagnostics
+                .extend(diagnostics.into_iter().map(|mut diagnostic| {
+                    diagnostic.file.clone_from(&file);
+                    CompilerDiagnostic {
+                        phase: CompilationPhase::HirLower,
+                        diagnostic,
+                    }
+                }));
+            return compilation;
+        }
+    };
+
+    compilation
+        .completed_phases
+        .push(CompilationPhase::AsyncLower);
+    if let Err(error) = lower_async_state_machines(&hir) {
+        let span = async_error_span(&hir, &error);
+        compilation.diagnostics.push(CompilerDiagnostic {
+            phase: CompilationPhase::AsyncLower,
+            diagnostic: Diagnostic {
+                code: "SYL3201".into(),
+                severity: Severity::Error,
+                message: error.to_string(),
+                file,
+                span,
+            },
+        });
+        return compilation;
+    }
+
+    compilation
+        .completed_phases
+        .push(CompilationPhase::ExecutableCheck);
+    let unsupported = validate_executable_subset(&file, &hir);
+    if !unsupported.is_empty() {
+        compilation
+            .diagnostics
+            .extend(
+                unsupported
+                    .into_iter()
+                    .map(|diagnostic| CompilerDiagnostic {
+                        phase: CompilationPhase::ExecutableCheck,
+                        diagnostic,
+                    }),
+            );
+        return compilation;
+    }
+
+    compilation
+        .completed_phases
+        .push(CompilationPhase::MirLower);
+    match lower_to_mir(&hir) {
+        Ok(_) => compilation
+            .completed_phases
+            .push(CompilationPhase::MirVerify),
+        Err(diagnostics) => {
+            compilation
+                .diagnostics
+                .extend(diagnostics.into_iter().map(|mut diagnostic| {
+                    let phase = if diagnostic.code == "SYL3102" {
+                        CompilationPhase::MirVerify
+                    } else {
+                        CompilationPhase::MirLower
+                    };
+                    diagnostic.file.clone_from(&file);
+                    CompilerDiagnostic { phase, diagnostic }
+                }));
+        }
+    }
+    compilation
+}
+
+fn internal_pipeline_diagnostic(file: &str, message: impl Into<String>) -> CompilerDiagnostic {
+    CompilerDiagnostic {
+        phase: CompilationPhase::HirLower,
+        diagnostic: Diagnostic {
+            code: "SYL3004".into(),
+            severity: Severity::Error,
+            message: message.into(),
+            file: file.into(),
+            span: syllog_parser::Span::default(),
+        },
+    }
+}
+
+fn async_error_span(hir: &hir::HirProgram, error: &AsyncLowerError) -> syllog_parser::Span {
+    let function = match error {
+        AsyncLowerError::BorrowAcrossAwait { function, .. } => Some(*function),
+        AsyncLowerError::Verification(_) => None,
+    };
+    function
+        .and_then(|function| {
+            hir.modules
+                .iter()
+                .flat_map(|module| &module.definitions)
+                .find(|definition| {
+                    definition.id.module.0 == function.module
+                        && definition.id.index == function.index
+                })
+                .map(|definition| definition.span)
+        })
+        .unwrap_or_default()
 }
 
 fn parser_phase(code: &str) -> CompilationPhase {

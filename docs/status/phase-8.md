@@ -1,6 +1,6 @@
 # Phase 8 implementation ledger
 
-Updated: 2026-08-09
+Updated: 2026-08-29
 
 Checked items have executable tests in this repository. This ledger separates
 the safe subset now enforced from the work required before Syllog may claim
@@ -41,6 +41,11 @@ The current Wasm/interpreter reference representation is an immutable checked
 snapshot. Mutable alias creation is rejected, but mutation through a reference
 is not yet a language operation. Borrow-across-await is rejected rather than
 proved safe, which is conservative and intentional.
+
+Layer 1 audit correction: interpreter references and Wasm references are both
+value-like snapshots, not an equivalent address/alias model. The strict 0.1
+executable profile now rejects reference types and borrows with `SYL3003` until
+their semantics and backend equivalence are proven.
 
 ## Gate 8.3 — Effects and static capabilities
 

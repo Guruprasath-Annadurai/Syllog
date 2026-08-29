@@ -24,6 +24,11 @@ crates. Backends may consume only MIR accepted by `syllog-ir`'s verifier. The
 reference interpreter defines behavior for the executable subset and is compared
 with the Wasm backend by conformance tests.
 
+The exact closed subset and its per-stage evidence are normative in
+[`docs/syllog-0.1-executable-profile.md`](syllog-0.1-executable-profile.md).
+Front-end acceptance is intentionally broader than executable conformance;
+`compile_executable` is the authority used by strict single-source CLI paths.
+
 The pre-workspace hand-written lexer/parser under root `src/` is historical and
 not a Cargo workspace member. It is retained for provenance only and must not be
 extended or cited as the current implementation.
@@ -37,6 +42,7 @@ source bytes
   -> symbols, names, and types                    syllog-semantic
   -> limited affine/borrow/effect checks          syllog-semantic/compiler
   -> typed HIR                                    syllog-compiler
+  -> closed executable-profile gate               syllog-compiler
   -> control-flow MIR and verifier                syllog-ir
   -> reference execution                          syllog-interpreter
      or deterministic Wasm emission               syllog-codegen-wasm

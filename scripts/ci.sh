@@ -26,5 +26,5 @@ cargo clippy --workspace --all-targets --all-features -- -D warnings
 cargo test --workspace --all-targets --all-features
 cargo build --workspace --all-targets --all-features
 cargo deny check
-cargo run --quiet -p syllog-cli -- check examples/hello_agent.syl
-cargo run --quiet -p syllog-cli -- check examples/semantic_frontend.syl --json
+cargo run --quiet -p syllog-cli -- check spec/cases/executable/scalar_pass.syl
+cargo run --quiet -p syllog-cli -- check spec/cases/executable/scalar_pass.syl --json
