@@ -36,6 +36,12 @@ is unavailable after the join. This RFC does not specify dereference
 projections, array indexes, user-defined `Copy`, assignment, partial drop,
 reborrow parent suspension, or general lifetime solving.
 
+Constructor patterns introduce arm-local variables with the declared payload
+types. Each payload variable follows the same affine rules as a `let` binding;
+moving it twice is invalid. Pattern bindings shadow outer locals only for their
+arm and cannot alter the outer local's ownership state. Destructuring still
+requires partial-drop MIR before it can enter the executable profile.
+
 ## Interfaces and grammar
 
 No grammar or public AST schema changes. The ownership pass derives place paths
@@ -59,9 +65,9 @@ give those rules observable source semantics.
 
 Required semantic tests cover sibling non-`Copy` moves, repeated field moves,
 partial-aggregate moves, disjoint mutable loans, root/field overlap, and moves
-through live field loans. Promotion additionally requires nested projections,
-branch joins, match payloads, partial-drop MIR, interpreter/Wasm differential
-tests, and fuzzing.
+through live field loans, conservative branch joins, affine match payloads,
+nested constructors, and pattern shadowing. Promotion additionally requires
+partial-drop MIR, interpreter/Wasm differential tests, and fuzzing.
 
 ## Compatibility
 
