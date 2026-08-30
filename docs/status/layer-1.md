@@ -33,7 +33,8 @@ Rust-level memory-safety or general source-async claims.
 - [ ] Reborrow parent/child loan suspension and restoration
 - [ ] General region constraints, lifetime solving, variance, and subtyping
 - [ ] Loop source syntax and ownership fixed-point analysis
-- [ ] Match payload binding moves and partial-drop elaboration
+- [x] Arm-local affine match payload bindings, including nested constructors
+- [ ] Partial-drop MIR elaboration for destructured values
 - [ ] Dereference, assignment, and mutation-through-reference semantics
 - [ ] Defined and enforced `Send`/`Sync` rules
 - [ ] Pinning and self-reference rules
@@ -49,7 +50,7 @@ Rust-level memory-safety or general source-async claims.
 - [ ] Precise per-suspension liveness and frame layout
 - [ ] Source `spawn`, task handles, and nested structured scopes
 - [ ] Cancellation propagation, panic, and exactly-once drop elaboration
-- [ ] Field-sensitive borrow validation across each `await`
+- [x] Front-end rejection of live and direct field borrows across each `await`
 - [ ] Pinned-frame/self-reference rules
 - [ ] Interpreter execution of suspend/resume/cancel semantics
 - [ ] Wasm execution with resumable values, child tasks, cancellation, and drops

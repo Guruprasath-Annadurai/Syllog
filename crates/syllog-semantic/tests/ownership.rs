@@ -350,3 +350,134 @@ fn branch_join_unions_partial_move_paths() {
         "{diagnostics:?}"
     );
 }
+
+#[test]
+fn match_payload_bindings_are_affine_with_arm_local_scope() {
+    let diagnostics = codes(
+        r"
+        fn consume(value: String) -> U64 { 0 }
+        fn invalid(value: Option<String>, outer: String) -> U64 {
+            let selected = match value {
+                Option::some(payload) => {
+                    consume(payload)
+                    consume(payload)
+                },
+                Option::none => 0,
+            }
+            let first = outer
+            let second = outer
+            selected
+        }
+        ",
+    );
+    assert_eq!(
+        diagnostics
+            .iter()
+            .filter(|code| code.as_str() == "SYL2602")
+            .count(),
+        2,
+        "{diagnostics:?}"
+    );
+}
+
+#[test]
+fn pattern_binding_shadowing_does_not_move_the_outer_binding() {
+    let diagnostics = codes(
+        r"
+        fn consume(value: String) -> U64 { 0 }
+        fn valid(value: Option<String>, payload: String) -> U64 {
+            let selected = match value {
+                Option::some(payload) => consume(payload),
+                Option::none => 0,
+            }
+            consume(payload)
+        }
+        ",
+    );
+    assert!(
+        !diagnostics.iter().any(|code| code.starts_with("SYL26")),
+        "{diagnostics:?}"
+    );
+}
+
+#[test]
+fn nested_user_enum_payload_bindings_preserve_affinity() {
+    let diagnostics = codes(
+        r"
+        enum Envelope { data(Option<String>) empty }
+        fn consume(value: String) -> U64 { 0 }
+        fn invalid(value: Envelope) -> U64 {
+            match value {
+                Envelope::data(Option::some(payload)) => {
+                    consume(payload)
+                    consume(payload)
+                },
+                Envelope::data(Option::none) => 0,
+                Envelope::empty => 0,
+            }
+        }
+        ",
+    );
+    assert_eq!(
+        diagnostics
+            .iter()
+            .filter(|code| code.as_str() == "SYL2602")
+            .count(),
+        1,
+        "{diagnostics:?}"
+    );
+}
+
+#[test]
+fn direct_field_borrows_cannot_hide_inside_awaited_expressions() {
+    let diagnostics = codes(
+        r"
+        struct Pair { left: String right: String }
+        fn ready(value: &String) -> U64 { 0 }
+        async fn invalid(pair: Pair) -> U64 {
+            await ready(&pair.left)
+        }
+        ",
+    );
+    assert!(diagnostics.contains(&"SYL2606".into()), "{diagnostics:?}");
+}
+
+#[test]
+fn field_loan_ending_before_await_does_not_poison_the_suspension() {
+    let diagnostics = codes(
+        r"
+        struct Pair { left: String right: String }
+        fn inspect(value: &String) -> U64 { 0 }
+        fn ready(value: String) -> String { value }
+        async fn valid(pair: Pair) -> String {
+            let borrowed = &pair.left
+            inspect(borrowed)
+            await ready(pair.right)
+        }
+        ",
+    );
+    assert!(
+        !diagnostics.iter().any(|code| code == "SYL2606"),
+        "{diagnostics:?}"
+    );
+}
+
+#[test]
+fn shadowed_reference_bindings_keep_their_outer_loan_live() {
+    let diagnostics = codes(
+        r"
+        struct Pair { left: String right: String }
+        fn inspect(value: &String) -> U64 { 0 }
+        fn consume(value: String) -> U64 { 0 }
+        fn invalid(pair: Pair, value: Option<String>) -> U64 {
+            let borrowed = &pair.left
+            let selected = match value {
+                Option::some(borrowed) => consume(pair.left),
+                Option::none => 0,
+            }
+            inspect(borrowed)
+        }
+        ",
+    );
+    assert!(diagnostics.contains(&"SYL2605".into()), "{diagnostics:?}");
+}
