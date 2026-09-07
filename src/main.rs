@@ -1,10 +1,13 @@
 mod ast;
+mod environment;
+mod interpreter;
 mod lexer;
 mod parser;
 mod span;
 mod token;
+mod value;
 
-use ast::Item;
+use interpreter::Interpreter;
 use lexer::Lexer;
 use parser::Parser;
 use std::env;
@@ -14,7 +17,7 @@ use std::process::ExitCode;
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().collect();
     let Some(path) = args.get(1) else {
-        eprintln!("usage: syllog <file.syl>");
+        eprintln!("usage: syllog <file.syl> [--tokens|--ast]");
         return ExitCode::FAILURE;
     };
 
@@ -58,18 +61,20 @@ fn main() -> ExitCode {
         return ExitCode::FAILURE;
     }
 
-    println!("parsed {} item(s):", program.items.len());
-    for item in &program.items {
-        match item {
-            Item::Function(f) => println!(
-                "  fn {}({} params) -> {}",
-                f.name,
-                f.params.len(),
-                f.return_type.as_deref().unwrap_or("()")
-            ),
-            Item::Let(l) => println!("  let {}", l.name),
+    let show_ast = args.iter().any(|a| a == "--ast");
+    if show_ast {
+        for item in &program.items {
+            println!("{item:#?}");
         }
+        return ExitCode::SUCCESS;
     }
 
-    ExitCode::SUCCESS
+    let mut interp = Interpreter::new(Box::new(std::io::stdout()));
+    match interp.run(&program) {
+        Ok(_) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("runtime error: {} (line {}, col {})", e.message, e.span.line, e.span.col);
+            ExitCode::FAILURE
+        }
+    }
 }
