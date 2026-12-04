@@ -1,6 +1,6 @@
 # Syllog Milestone Register
 
-**Status:** Authoritative milestone register for the six-pillar program. This is
+**Status:** Authoritative milestone register for the seven-pillar program (architecture v1.1 / SYLLOG-FD-002). This is
 a planning and evidence ledger, not a claim that any proposed milestone is
 complete.
 
@@ -70,7 +70,7 @@ self-certified by the implementing agent.
 - Mac OMEGA-01 candidate (`15bf4dae42b4edc72c5bdaf53757b5e729161eb6`) remains absent from GitHub and unverified (`NO_GO` unchanged).
 
 **Current truthful status & progression decision:** `LOCAL_TEST_PASS` /
-`HOSTED_CI_PASS` (pending `INDEPENDENTLY_QUALIFIED`) — **`CONDITIONAL_GO`** to
+partial hosted CI on the security tip (pending `INDEPENDENTLY_QUALIFIED`) — **`CONDITIONAL_GO`** to
 begin non-conflicting M1 language-freeze audit and M2 shared package-compilation
 service preparation once PR #5 lands or branches from this security baseline.
 
@@ -508,3 +508,13 @@ reviewer; release authorized by the founder/CTO.
 
 **Current truthful status:** `NOT_READY` — no launch candidate exists. The Mac
 OMEGA-01 candidate remains `NO_GO`.
+
+## Cross-cutting programme — Syllog Systems
+
+**Status:** `PROPOSED`. The ten SYS acceptance objectives and bootstrap progression are defined in [SYLLOG_SYSTEMS_PROGRAMME.md](SYLLOG_SYSTEMS_PROGRAMME.md). Existing M0–M11 dependencies and gates remain binding. Full compiler self-hosting is post-1.0 and cannot be substituted for M1/M2 closure.
+
+The exact security tip `76e84143f077750f9ea3cc968cd498a3b2d5a330` has Ubuntu and Windows PASS and macOS CANCELLED in [run 47402715949](https://github.com/Guruprasath-Annadurai/Syllog/actions/runs/47402715949), as observed during the CTO review. Full hosted CI on this tip and independent qualification remain pending; the earlier three-OS pass belongs only to `7607170528dd1eaa73ea90f336b5cf7e0e4686b2`.
+
+## Locked launch roadmap v2.0 — controlling admission rules
+
+[SYLLOG-MR-02](SYLLOG_MASTER_ROADMAP_TO_V1.md) is the controlling calendar, deliverable and exit-gate ledger. Architecture v1.1 and M0–M11 are preserved. The milestone prerequisites in that roadmap govern admission; dates are indicative. The existing granular gates in this register remain mandatory; new reference workflows, beta evidence and release checks in MR-02 supplement them, not replace them. Any conflicting earlier schedule or version train label is superseded by MR-02. No full self-hosting requirement for 1.0. Implementers must update this register with exact candidate evidence after each milestone; no independent self-certification. Current M0/M1 disposition remains conditional, not qualified.

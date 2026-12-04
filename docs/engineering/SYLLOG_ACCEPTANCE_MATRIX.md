@@ -351,3 +351,9 @@ this baseline. This workstream does not recreate, overwrite, or claim to verify
 them. The Mac candidate remains `NO_GO` until its own mandatory gates are
 verified. Any future reconciliation must preserve its Bool regression tests and
 re-run this matrix against the combined candidate.
+
+## 16. Systems programme acceptance (architecture v1.1)
+
+All SYS-01–SYS-10 objectives are `PROPOSED` and unqualified. See [SYLLOG_SYSTEMS_PROGRAMME.md](SYLLOG_SYSTEMS_PROGRAMME.md) for the acceptance contracts. No Rust-equivalent safety, native performance, or self-hosting is established by architecture approval.
+
+The exact security tip `76e84143f077750f9ea3cc968cd498a3b2d5a330` has Ubuntu and Windows PASS and macOS CANCELLED in [run 47402715949](https://github.com/Guruprasath-Annadurai/Syllog/actions/runs/47402715949), as observed during the CTO review. Full hosted CI on this tip and independent qualification remain pending; the earlier three-OS pass belongs only to `7607170528dd1eaa73ea90f336b5cf7e0e4686b2`.
