@@ -200,28 +200,47 @@ sources ok` and exits `1`. The 174-passed / 0-failed / 2-ignored totals match on
 all three hosts. The two ignored tests are
 `openai_live_stream_returns_at_least_one_token` and
 `anthropic_live_stream_returns_at_least_one_token`; they were not executed and
-are not passes. This is a verified hosted failure, not a prediction. The failure
-cause is the same advisory set documented above.
+are not passes. This is a verified hosted failure on the untouched lockfile, not
+a prediction.
+
+### 5.2 Follow-up remediation (`SYLLOG-OMEGA-WIN-02`, Draft PR #5)
+
+On `opencode/syllog-omega-win-02-security`
+(<https://github.com/Guruprasath-Annadurai/Syllog/pull/5>), the 18 RustSec
+advisories and 1 yanked package documented above were remediated using minimal
+compatible updates (`ed25519-dalek 3.0.0`, `curve25519-dalek 5.1.0`,
+`rustls 0.23.46`, `rustls-webpki 0.103.16`, `webpki-roots 1.0.10`,
+`tokio 1.53.3`, `url 2.5.9`, `wasmtime 36.0.21`, `pin-project-lite 0.2.19`)
+without modifying `deny.toml` or `rust-toolchain.toml`. Qualification suites
+`SEC-01`–`SEC-10`, `RT-01`–`RT-08`, and `NET-01`–`NET-06` were added alongside
+registry/provider HTTP URL and bearer-header hardening, bringing the canonical
+gate `bash scripts/ci.sh` to exit `0` (`200 passed, 0 failed, 2 ignored` across
+`61` test binaries). Full details are in
+[`SYLLOG_SECURITY_REMEDIATION_REPORT.md`](SYLLOG_SECURITY_REMEDIATION_REPORT.md)
+and [`SYLLOG_HOSTED_CI_EVIDENCE.md`](SYLLOG_HOSTED_CI_EVIDENCE.md).
 
 ## 6. Test inventory
 
-The workspace contains 34 integration test files plus crate unit tests and the
-spec corpus. Relevant coverage includes:
+The workspace contains integration test suites, crate unit tests, and the spec
+corpus (61 test binaries, 200 passing tests and 2 ignored live-provider tests on
+`opencode/syllog-omega-win-02-security`, up from 57 binaries / 174 passing on
+`1a6fe3074d6545abe367997a9ef05ed468d00512`). Relevant coverage includes:
 
 - parser spans and malformed syntax;
 - semantic resolution, algebraic types, match exhaustiveness, module visibility,
   cycles, and pipeline contracts;
 - ownership, borrow, effect, HIR, MIR, async, and incremental database contracts;
-- interpreter/Wasm conformance and runtime sandbox policy;
-- package resolution, lockfiles, cache/vendor, registry signatures, and HTTP
-  transport;
+- interpreter/Wasm conformance, `RT-01`–`RT-08`, and runtime sandbox policy;
+- package resolution, lockfiles, cache/vendor, `SEC-01`–`SEC-10` registry
+  signatures (including pre-upgrade `ed25519-dalek 2.2.0` compatibility), and
+  `NET-01`–`NET-06` HTTP/TLS/URL transport boundaries;
 - CLI diagnostics, build/run, project creation, dev events, package workflows,
   and test/inspect commands;
 - governance and standard-library conformance.
 
-The baseline does not contain the six Mac Bool regression tests, the complete
-DEV-01–DEV-10 suite, a formatter, an LSP, or a package-wide `check`/`dev`
-implementation.
+The repository does not yet contain the six Mac Bool regression tests, the
+complete `DEV-01`–`DEV-10` suite, a formatter, an LSP, or a package-wide
+`check`/`dev` implementation.
 
 ## 7. Known defects and limitations
 
@@ -233,49 +252,52 @@ implementation.
    use it.
 4. Ownership/borrowing is a safe subset, not Rust-equivalent; field-sensitive
    moves, general regions, reference mutation, and concurrency traits are
-   incomplete.
+   incomplete on `main` (an unmerged `origin/layer-1-language-core` branch from
+   August 2026 exists and requires M1 audit/reconciliation).
 5. Async source execution and native backends are incomplete.
 6. The standard library is a minimal bootstrap surface.
 7. Provider adapters and pipeline execution are Rust prototypes; `.syl` agent
    declarations do not lower to an executable provider graph.
 8. The registry is a protocol/client prototype, not a production service.
 9. No formatter, LSP, stable SDK, Component Model boundary, or release binaries.
-10. Live provider tests are ignored by default and were not run.
-11. The Mac OMEGA-01 candidate is inaccessible in this environment and remains
-    `NO_GO` until its own gates are verified.
-12. Hosted three-OS CI for this branch is verified as `failure`; all three jobs
-    stopped at `cargo deny check` with the advisory findings below. This is not
-    a hosted pass.
-13. The canonical gate fails at cargo-deny with 18 newly published RustSec
-    advisories. The lockfile was not changed and no suppression was added.
+10. Live provider tests (`2 ignored`) are opt-in and were not run.
+11. The Mac OMEGA-01 candidate (`15bf4dae42b4edc72c5bdaf53757b5e729161eb6`) is
+    inaccessible on GitHub and remains `NO_GO` until its own gates are verified.
+12. Untouched `main` (`1a6fe30`) and documentation-only PR #4 fail at
+    `cargo deny check` with 18 RustSec advisories; `opencode/syllog-omega-win-02-security`
+    (PR #5) remediates all 18 advisories and passes `bash scripts/ci.sh` (exit `0`).
 
 ## 8. Security and supply chain
 
 - `deny.toml` contains no advisory suppressions (`ignore = []`).
-- The workspace forbids unsafe code and denies wildcard dependencies.
-- Registry protocol uses Ed25519 signatures, canonical archive checksums,
-  namespace authorization, replay defense, and immutable versions.
+- The workspace forbids unsafe code (`unsafe_code = "forbid"`) and denies
+  wildcard dependencies.
+- Registry protocol uses Ed25519 signatures (`ed25519-dalek 3.0.0` on
+  `opencode/syllog-omega-win-02-security`, verified compatible with `2.2.0`
+  signatures via `SEC-10`), canonical archive checksums, namespace
+  authorization, replay defense, immutable versions, redirect denial, and
+  sensitive bearer-header handling.
 - The runtime denies host imports by default and enforces fuel, memory, and
-  effect manifests.
-- No credentials or private datasets were added by this workstream.
-- cargo-deny 0.20.2 is the pinned policy tool; no version substitution was made.
-- **cargo-deny is not green.** The advisory database reports 18 vulnerabilities
-  in the locked graph. `bans`, `licenses`, and `sources` pass; `advisories`
-  fails. Remediation is a separate authorized dependency change.
+  effect manifests (`RT-01`–`RT-08`).
+- No credentials or private datasets were added.
+- `cargo-deny 0.20.2` is green on `opencode/syllog-omega-win-02-security`
+  (`advisories ok, bans ok, licenses ok, sources ok`).
 
 ## 9. Mac OMEGA-01 separation
 
-The original OMEGA-01 candidate on the founder's Mac is not available here. This
-baseline does not contain its uncommitted Bool-test correction, its six reported
-regression tests, or its reported `ed25519-dalek` 3.0 upgrade. No Mac work is
-marked verified. The Mac candidate's `NO_GO` remains unchanged.
+The original OMEGA-01 candidate (`15bf4dae42b4edc72c5bdaf53757b5e729161eb6`) on
+the founder's Mac is not available on GitHub or in this Linux environment. This
+branch independently remediated the lockfile advisories on top of `main`
+(`1a6fe30`) and does **not** contain the Mac candidate's reported Bool-test MIR
+fix, Wasm comparison ABI fix, or twelve compiler/package regression tests. No
+Mac work is marked verified, and the Mac candidate's `NO_GO` remains unchanged.
 
 ## 10. Reproduction
 
 ```bash
 git clone https://github.com/Guruprasath-Annadurai/Syllog.git
 cd Syllog
-git switch opencode/syllog-omega-win-01
+git switch opencode/syllog-omega-win-02-security
 rustup toolchain install 1.88.0 --profile minimal --component rustfmt,clippy
 cargo +1.88.0 install --locked cargo-deny --version 0.20.2
 bash scripts/ci.sh
@@ -286,11 +308,10 @@ bash scripts/ci.sh
 The following require an independent reviewer and are not satisfied by this
 report:
 
-- reproduction of the canonical gate on the exact commit/tree;
-- review and remediation of the 18 RustSec advisory findings;
-- review of the dependency and advisory evidence;
-- review of the DEV-01–DEV-10 contracts against the eventual implementation;
-- three-OS hosted CI confirmation after advisory remediation (the current
-  documented run is a verified failure);
-- reconciliation with the Mac OMEGA-01 candidate;
+- independent reproduction of `bash scripts/ci.sh` on the exact PR #5 commit/tree;
+- independent review of the `SYLLOG-OMEGA-WIN-02` lockfile diff and `SEC`/`RT`/`NET`
+  qualification suites;
+- review of the `DEV-01`–`DEV-10` contracts against the eventual M2 implementation;
+- reconciliation with `origin/layer-1-language-core` and, when recovered, the
+  Mac OMEGA-01 candidate (`15bf4dae42b4edc72c5bdaf53757b5e729161eb6`);
 - launch acceptance in [`SYLLOG_LAUNCH_ACCEPTANCE.md`](SYLLOG_LAUNCH_ACCEPTANCE.md).

@@ -30,7 +30,7 @@ are distinct states.
 
 | ID | Milestone | Pillar(s) | Depends on | Current status |
 | --- | --- | --- | --- | --- |
-| M0 | Repository truth and reproducible baseline | Cross-cutting | — | **PARTIAL / LOCAL_CODE_PASS, ADVISORY_GATE_FAILED** |
+| M0 | Repository truth and reproducible baseline | Cross-cutting | — | **LOCAL_TEST_PASS / HOSTED_CI_PASS (PENDING_INDEPENDENT_QUALIFICATION)** |
 | M1 | Language 0.1 core freeze | Language | M0 | **PARTIAL** |
 | M2 | Developer ecosystem and package-wide tooling | Language, AI | M1 | **PARTIAL** |
 | M3 | Typed AI programming and capability-safe agents | AI | M1, M2 | **PROTOTYPE** |
@@ -75,14 +75,19 @@ training and experiment layers because discovery claims must be reproducible.
 truthful status ledger.
 
 **Exit gate:** Clean worktree; pinned Rust 1.88.0; cargo-deny 0.20.2; canonical
-CI gate exit code recorded; no unverified Mac work claimed; baseline report and
-acceptance matrix published.
+CI gate exit code recorded; supply-chain advisories remediated without
+suppressions; no unverified Mac work claimed; baseline, security, and acceptance
+matrix documents published.
 
-**Current truth:** On Windows/WSL2, formatting, Clippy, 174 tests, and the
-workspace build pass under Rust 1.88.0. The canonical gate exits `1` because
-cargo-deny reports 18 newly published RustSec advisories. The lockfile was not
-changed and no suppression was added. Hosted CI for the new branch has not yet
-run.
+**Current truth:** On `opencode/syllog-omega-win-02-security` (PR #5), all 18
+baseline RustSec advisories and 1 yanked crate were remediated using minimal
+compatible updates under Rust 1.88.0 with zero suppressions in `deny.toml`.
+Cryptographic (`SEC-01`–`SEC-10`), Wasmtime sandbox (`RT-01`–`RT-08`), and
+HTTP/TLS/URL transport (`NET-01`–`NET-06`) qualification suites pass, and
+`bash scripts/ci.sh` exits `0` (`200 passed, 0 failed, 2 ignored`). Hosted
+three-OS CI passed on `7607170528dd1eaa73ea90f336b5cf7e0e4686b2` (run
+`47337706564`) and runs on every synchronized checkpoint. Independent
+qualification remains required and is not self-certified.
 
 ### M1 — Language 0.1 core freeze
 
@@ -241,7 +246,13 @@ These run through every milestone and cannot be deferred to launch:
 
 ## 7. Current roadmap verdict
 
-The baseline is at the end of M0 and the beginning of M1. M2 has a documented
-package-compilation gap. M3 has prototypes but no end-to-end compiled agent
-graph. M4–M11 are proposals. The original Mac OMEGA-01 candidate remains
-`NO_GO` and is not advanced by this roadmap.
+M0 (`Repository truth and reproducible baseline`) has achieved
+`LOCAL_TEST_PASS` and `HOSTED_CI_PASS` on `opencode/syllog-omega-win-02-security`
+(PR #5) and awaits `INDEPENDENTLY_QUALIFIED` review (`CONDITIONAL_GO` into
+non-conflicting M1/M2 work). M1 has an unmerged historical branch
+(`origin/layer-1-language-core` at `196c2d535350bd370d809c18f60c36d2c6ac8bcd`)
+that requires audit and rebase onto the remediated M0 lockfile before M1 freeze.
+M2 has a documented package-compilation gap (`DEV-01`–`DEV-10`). M3 has
+prototypes but no end-to-end compiled agent graph. M4–M11 remain proposals. The
+original Mac OMEGA-01 candidate (`15bf4dae42b4edc72c5bdaf53757b5e729161eb6`)
+remains inaccessible and `NO_GO` and is not advanced by this roadmap.

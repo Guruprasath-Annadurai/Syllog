@@ -8,10 +8,11 @@ the boundary between what exists today and what is still proposed.
 **Baseline:** `main` at `1a6fe3074d6545abe367997a9ef05ed468d00512`
 (tree `9173d8c9c3566f8375a35bb1a92b14f0236e8f8b`).
 
-**Workstream:** `opencode/syllog-omega-win-01`, a Windows/WSL2 parallel
-foundation workstream. The original Mac OMEGA-01 candidate remains a separate,
-unverified candidate. Nothing in this document promotes Mac work to verified
-status.
+**Workstream:** `opencode/syllog-omega-win-02-security` (incorporating the
+`opencode/syllog-omega-win-01` foundation baseline under
+`SYLLOG-ANTIGRAVITY-TAKEOVER-01`). The original Mac OMEGA-01 candidate
+(`15bf4dae42b4edc72c5bdaf53757b5e729161eb6`) remains absent from GitHub and
+unverified; nothing in this document promotes Mac work to verified status.
 
 **Date:** 2026-12-04.
 

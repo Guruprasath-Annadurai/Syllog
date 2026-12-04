@@ -29,43 +29,50 @@ A milestone cannot be promoted from `LOCAL_TEST_PASS` to
 
 ## M0 — Repository truth and reproducible baseline
 
-**Objective:** Establish an exact, reproducible baseline with pinned tools,
-dependency policy, truthful status, and no unverified cross-machine claims.
+**Objective:** Establish an exact, reproducible, supply-chain-green baseline
+with pinned tools, dependency policy, qualified cryptographic/runtime/transport
+boundaries, truthful status, and no unverified cross-machine claims.
 
 **Dependencies:** None.
 
-**Engineering deliverables:**
-- Baseline commit/tree and clean-worktree record.
-- Rust 1.88.0 with rustfmt and clippy.
-- Pinned cargo-deny 0.20.2.
-- Canonical CI command and captured exit code.
-- Baseline report, acceptance matrix, and handoff.
-- Explicit separation of the Windows baseline from the Mac OMEGA-01 candidate.
+**Implementation references:**
+- `Cargo.toml` (`ed25519-dalek = "3.0"`) and `Cargo.lock` (SHA-256 `9898ad147c8020dad102f9a67131ba8520be4a1d4ddc01856a7b47c9a0014bf6`).
+- `crates/syllog-registry-client/src/transport.rs` and `crates/syllog-proxy/src/http_transport.rs` (redirect denial, sensitive `Authorization` header enforcement, HTTPS/loopback scheme & IPv6 validation).
+- `crates/syllog-registry-client/tests/security_qualification.rs` and `crates/syllog-registry-client/tests/fixtures/pre_upgrade_signed_publish.json` (`SEC-01`–`SEC-10`).
+- `crates/syllog-runtime/tests/runtime_qualification.rs` and `crates/syllog-codegen-wasm/tests/runtime_consistency.rs` (`RT-01`–`RT-08`).
+- `crates/syllog-registry-client/tests/transport_security_qualification.rs` (`NET-01`–`NET-06`).
+- `docs/engineering/` architecture, roadmap, register, launch, baseline, security, hosted-CI, matrix, and handoff documents.
 
-**Acceptance tests:**
-- `rustc --version` reports exactly `1.88.0`.
-- `cargo deny --version` reports exactly `0.20.2`.
-- `bash scripts/ci.sh` runs against the exact commit and its exit code is
-  recorded.
-- `git status --porcelain` is empty after the authorized commit.
-- No Cargo.toml/Cargo.lock change is made by this workstream.
+**Acceptance criteria & verification evidence:**
+- `rustc --version` reports `1.88.0 (6b00bc388 2025-06-23)`.
+- `cargo deny --version` reports `0.20.2`.
+- Reproduced 18 RustSec advisories + 1 yanked crate on untouched `main` (`1a6fe3074d6545abe367997a9ef05ed468d00512`, tree `9173d8c9c3566f8375a35bb1a92b14f0236e8f8b`), exit `1`.
+- `bash scripts/ci.sh` exits `0` on `opencode/syllog-omega-win-02-security`: `cargo fmt --check`, `cargo clippy -- -D warnings`, `cargo test` (`200 passed, 0 failed, 2 ignored` across `61` test binaries), `cargo build`, `cargo deny check` (`advisories ok, bans ok, licenses ok, sources ok`), and both CLI example checks pass with `Cargo.lock` unchanged.
 
-**Security requirements:**
-- No credentials or private data in committed evidence.
-- No new advisory suppressions.
-- No weakening of `deny.toml`, CI, or branch protection.
+**Security status:**
+- All 18 RustSec advisories (`curve25519-dalek 5.1.0`, `ed25519-dalek 3.0.0`, `rustls 0.23.46`, `rustls-webpki 0.103.16`, `webpki-roots 1.0.10`, `tokio 1.53.3`, `url 2.5.9`, `wasmtime 36.0.21`) and `pin-project-lite 0.2.19` yanked warning remediated.
+- Zero advisory suppressions (`deny.toml` unchanged, `ignore = []`); `unsafe_code = "forbid"` enforced; no credentials or secrets in committed artifacts.
 
-**Independent qualification:** Required for the baseline evidence before it is
-used as a release input. The implementing agent may record local evidence only.
+**Candidate commits, trees, and pull requests:**
+- Original `main` baseline: commit `1a6fe3074d6545abe367997a9ef05ed468d00512`, tree `9173d8c9c3566f8375a35bb1a92b14f0236e8f8b`.
+- Documentation baseline checkpoint (`opencode/syllog-omega-win-01`, Draft PR [#4](https://github.com/Guruprasath-Annadurai/Syllog/pull/4)): commit `6aed66cf4c865efa0a5db8a69e0245a71b8dbd5b`, tree `e625c2b08a7db49753881f3f6a9931f4770a1975`.
+- Initial security remediation & `SEC`/`RT` suite (`opencode/syllog-omega-win-02-security`, Draft PR [#5](https://github.com/Guruprasath-Annadurai/Syllog/pull/5)): commit `7607170528dd1eaa73ea90f336b5cf7e0e4686b2`, tree `00e31b5965b5c8d0e58c972e73bd2afac9fadec6`, plus the synchronized `SYLLOG-ANTIGRAVITY-TAKEOVER-01` tip recorded on Draft PR #5.
 
-**Progression criteria:** All baseline commands are reproducible from the
-handoff; the Mac candidate remains separately labeled.
+**Hosted CI status:**
+- `HOSTED_CI_PASS` on Ubuntu (`145057224024`), macOS (`145057224077`), and Windows (`145057223561`) in run [`47337706564`](https://github.com/Guruprasath-Annadurai/Syllog/actions/runs/47337706564) for `7607170528dd1eaa73ea90f336b5cf7e0e4686b2`, with fresh three-OS CI executed on every subsequent push to PR #5 (see [`SYLLOG_HOSTED_CI_EVIDENCE.md`](SYLLOG_HOSTED_CI_EVIDENCE.md)).
 
-**Current truthful status:** `PARTIAL / GATE_FAILED` — Rust 1.88.0 and
-cargo-deny 0.20.2 are verified; formatting, Clippy, 174 tests, and the workspace
-build pass. The canonical gate exits `1` at cargo-deny because 18 RustSec
-advisories are present in the locked graph. No lockfile or policy change was
-made. Hosted CI for the new branch is not yet a result.
+**Independent qualification:** `NOT_YET_PERFORMED` — required before M0 is
+marked `INDEPENDENTLY_QUALIFIED` or used as a 1.0 release input; never
+self-certified by the implementing agent.
+
+**Remaining limitations:**
+- Two opt-in live provider tests (`openai_live_stream_returns_at_least_one_token`, `anthropic_live_stream_returns_at_least_one_token`) remain `IGNORED` (require external API credentials/quota).
+- Mac OMEGA-01 candidate (`15bf4dae42b4edc72c5bdaf53757b5e729161eb6`) remains absent from GitHub and unverified (`NO_GO` unchanged).
+
+**Current truthful status & progression decision:** `LOCAL_TEST_PASS` /
+`HOSTED_CI_PASS` (pending `INDEPENDENTLY_QUALIFIED`) — **`CONDITIONAL_GO`** to
+begin non-conflicting M1 language-freeze audit and M2 shared package-compilation
+service preparation once PR #5 lands or branches from this security baseline.
 
 ---
 
@@ -78,6 +85,7 @@ Wasm backend.
 **Dependencies:** M0.
 
 **Engineering deliverables:**
+- Audit and reconcile existing unmerged `origin/layer-1-language-core` (`196c2d535350bd370d809c18f60c36d2c6ac8bcd`) against the M0 security baseline without silently dropping or claiming unverified Mac candidate (`15bf4dae42b4edc72c5bdaf53757b5e729161eb6`) work.
 - Versioned language profile and edition rules.
 - Frozen grammar/semantic contract with documented exclusions.
 - Conformance corpus covering every frozen construct.

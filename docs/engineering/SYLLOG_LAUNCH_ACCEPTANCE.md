@@ -79,26 +79,29 @@ are not implemented as a complete suite.
 **Evidence required:** security review, adversarial test log, advisory report,
 incident-response plan.
 
-**Current status:** `PARTIAL` — core sandbox exists; full review and launch
-hardening are incomplete.
+**Current status:** `PARTIAL` — core Wasmtime 36.0.21 sandbox (`RT-01`–`RT-08`),
+registry signature verification (`SEC-01`–`SEC-10`), and HTTP/TLS transport
+checks (`NET-01`–`NET-06`) pass; full 1.0 threat-model review and launch
+hardening remain incomplete.
 
 ### G4 — Supply chain and release provenance
 
-- [ ] Cargo.lock is committed and reproducible.
-- [ ] cargo-deny 0.20.2 passes with no new suppressions.
-- [ ] Rust 1.88.0 builds the exact release candidate.
+- [x] Cargo.lock is committed and reproducible (`9898ad147c8020dad102f9a67131ba8520be4a1d4ddc01856a7b47c9a0014bf6` on the M0 security branch).
+- [x] cargo-deny 0.20.2 passes with no new suppressions (`ignore = []`).
+- [x] Rust 1.88.0 builds the M0 security branch cleanly.
 - [ ] Release artifacts are reproducible and checksummed.
 - [ ] SBOM and signed provenance are published.
 - [ ] Registry archives, signatures, and package formats are independently
       verified.
-- [ ] No credentials or private data are present in artifacts.
+- [x] No credentials or private data are present in repository artifacts.
 
 **Evidence required:** cargo-deny report, reproducible-build log, SBOM,
 provenance attestation, signature verification report.
 
-**Current status:** `FAILED` — pinned tools and deny policy exist, but
-cargo-deny reports 18 RustSec advisories in the locked graph. Release provenance
-and independent verification also do not exist.
+**Current status:** `PARTIAL` — all 18 baseline RustSec advisories and 1 yanked
+package are remediated (`advisories ok, bans ok, licenses ok, sources ok`) on
+`opencode/syllog-omega-win-02-security` (PR #5), but 1.0 release binaries, SBOM,
+signed provenance, and independent supply-chain verification do not yet exist.
 
 ### G5 — AI, Train, Collective, Discovery, and Lab
 
@@ -111,8 +114,8 @@ and independent verification also do not exist.
 - [ ] Discovery candidates are sandboxed, reproducible, and human-reviewed
       before promotion.
 - [ ] Lab experiments are reproducible from versioned specs and artifacts.
-- [ ] No claim of AGI or ASI is made.
-- [ ] `evo`/`asi_loop` remain post-1.0 and are not enabled in the stable channel.
+- [x] No claim of AGI or ASI is made.
+- [x] `evo`/`asi_loop` remain post-1.0 and are not enabled in the stable channel.
 
 **Evidence required:** pillar acceptance reports, independent reproduction,
 threat models, promotion/rollback records.
@@ -133,28 +136,30 @@ agent graph.
 
 **Evidence required:** docs review, clean-install test log, migration test log.
 
-**Current status:** `PARTIAL` — baseline documentation exists; launch docs and
-migration guides are incomplete.
+**Current status:** `PARTIAL` — M0 baseline and security documentation exist;
+1.0 launch docs and migration guides are incomplete.
 
 ### G7 — Hosted CI matrix
 
-- [ ] Linux, macOS, and Windows hosted CI pass for the exact release candidate.
-- [ ] CI uses Rust 1.88.0 and cargo-deny 0.20.2.
-- [ ] No required job is skipped, muted, or allowed to fail.
-- [ ] CI evidence includes commit, tree, run URL, and artifact hashes.
+- [ ] Linux, macOS, and Windows hosted CI pass for the exact 1.0 release candidate.
+- [x] CI uses Rust 1.88.0 and cargo-deny 0.20.2.
+- [x] No required job is skipped, muted, or allowed to fail.
+- [ ] CI evidence includes commit, tree, run URL, and release artifact hashes.
 
-**Evidence required:** three hosted run URLs and logs for the exact commit.
+**Evidence required:** three hosted run URLs and logs for the exact release commit.
 
-**Current status:** `BLOCKED / NOT_VERIFIED` — the Windows branch has not yet
-run hosted CI. The Mac candidate has no verified hosted evidence in this
-workstream.
+**Current status:** `PARTIAL` — hosted three-OS CI passed on
+`opencode/syllog-omega-win-02-security` (run `47337706564` on commit `7607170`,
+plus subsequent PR #5 runs; see [`SYLLOG_HOSTED_CI_EVIDENCE.md`](SYLLOG_HOSTED_CI_EVIDENCE.md)),
+but no Syllog 1.0 release candidate exists yet. The Mac OMEGA-01 candidate
+remains absent and unverified.
 
 ### G8 — Independent qualification
 
 - [ ] An independent reviewer reproduces the release candidate from the handoff.
 - [ ] The reviewer verifies the security, supply-chain, and launch evidence.
 - [ ] The reviewer signs a qualification report with findings and limitations.
-- [ ] The implementing agent does not self-certify.
+- [x] The implementing agent does not self-certify.
 
 **Evidence required:** signed independent qualification report.
 
@@ -167,10 +172,10 @@ workstream.
 | G1 Language | Conformance + differential logs | `NOT_READY` |
 | G2 Tooling | DEV-01–DEV-10 + parity report | `NOT_READY` |
 | G3 Security | Review + adversarial logs | `PARTIAL` |
-| G4 Supply chain | deny + SBOM + provenance | `FAILED` |
+| G4 Supply chain | deny (`PASS`) + SBOM + provenance (`MISSING`) | `PARTIAL` |
 | G5 Pillars | Pillar acceptance reports | `PROPOSED` |
 | G6 Documentation | Docs + install/migration tests | `PARTIAL` |
-| G7 Hosted CI | Three-OS run URLs | `BLOCKED / NOT_VERIFIED` |
+| G7 Hosted CI | M0 three-OS `PASS`; 1.0 candidate `NOT_READY` | `PARTIAL` |
 | G8 Independent | Signed review | `NOT_READY` |
 
 ## 5. No-go criteria

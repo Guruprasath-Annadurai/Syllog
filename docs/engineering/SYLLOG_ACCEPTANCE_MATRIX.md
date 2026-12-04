@@ -37,19 +37,20 @@ OMEGA-01 candidate, not evidence that the contracts already pass.
 | HIR/MIR | compiler/IR tests | `IMPLEMENTED` | Structural verifier, not a proof |
 | Interpreter | execution tests | `IMPLEMENTED` | Scalar/control-flow subset |
 | Wasm codegen | codegen tests | `IMPLEMENTED` | Core scalar/control-flow subset |
-| Wasmtime sandbox | runtime tests | `IMPLEMENTED` | No epoch deadlines or async host calls |
+| Wasmtime sandbox (`RT-01`–`RT-08`) | `runtime_qualification`, `runtime_consistency`, `sandbox_policy` | `LOCAL_TEST_PASS` / `HOSTED_CI_PASS` | No epoch deadlines or async host calls |
 | Package resolver/lockfile | package tests | `PARTIAL` | No remote index-to-lock; no resource budget |
-| Registry protocol | registry tests | `PARTIAL` | Protocol/client only; no production service |
-| Dependency advisory gate | `cargo deny check` | `FAILED` | 18 RustSec advisories in the locked graph; no suppressions added |
+| Registry crypto & archive (`SEC-01`–`SEC-10`) | `security_qualification`, `contract` | `LOCAL_TEST_PASS` / `HOSTED_CI_PASS` | Protocol/client only; no production service |
+| HTTP/TLS/URL transport (`NET-01`–`NET-06`) | `transport_security_qualification`, `http_transport`, `http_contract` | `LOCAL_TEST_PASS` | Loopback HTTP contract servers; live endpoints opt-in |
+| Dependency advisory gate | `cargo deny check` (`0.20.2`) | `LOCAL_TEST_PASS` / `HOSTED_CI_PASS` | All 18 RustSec advisories + 1 yanked crate remediated; zero suppressions |
 | CLI package build/run | CLI tests | `IMPLEMENTED` | Package-wide only for build/run |
 | CLI package check | — | `KNOWN_GAP` | `check` compiles one file |
 | Dev server package compilation | rebuild test | `KNOWN_GAP` | Compiles target file only |
 | Dev server incremental database | compiler database tests | `PARTIAL` | Database exists but dev server does not use it |
 | Formatter/LSP | — | `SPECIFIED` | Not implemented |
 | Provider adapters | proxy/provider tests | `PARTIAL` | No compiled `.syl` agent graph |
-| Live provider qualification | ignored tests | `BLOCKED` | Requires credentials/quota |
-| Three-OS hosted CI | run `47326667006` | `FAILED` | Ubuntu, Windows, and macOS all failed at `cargo deny check`; 174 passed, 2 ignored per host |
-| Independent review | — | `SPECIFIED` | Not performed |
+| Live provider qualification | `live_providers` (2 ignored) | `BLOCKED` | Requires external credentials/quota |
+| Three-OS hosted CI | run `47337706564` (PR #5) | `HOSTED_CI_PASS` | Ubuntu, macOS, and Windows passed on `7607170`; fresh CI runs per push |
+| Independent review | — | `SPECIFIED` | Not yet performed; never self-certified |
 
 ## 3. DEV contract conventions
 
