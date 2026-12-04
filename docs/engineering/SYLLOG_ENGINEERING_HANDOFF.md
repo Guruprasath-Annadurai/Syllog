@@ -175,3 +175,9 @@ verify full conformance and three-OS CI.
 3. **M2 Shared Package Compilation Service (`DEV-01`–`DEV-10`):** converge
    `syllog check` and `syllog-dev-server` onto `compile_package` + incremental
    compiler database and implement the full `DEV-01`–`DEV-10` integration suite.
+
+## 9. Founder-approved architecture successor
+
+SYLLOG-FD-002 approves seven pillars, gradual compiler self-hosting, systems and advanced AI competitiveness, and preservation of M0–M11. The historical six-pillar takeover record above remains provenance. Apply [SYLLOG_SYSTEMS_PROGRAMME.md](SYLLOG_SYSTEMS_PROGRAMME.md) prospectively; do not interrupt M0/M1 closure, change the Rust pin, or begin a rewrite. GitHub synchronization and independent qualification remain mandatory.
+
+The exact security tip `76e84143f077750f9ea3cc968cd498a3b2d5a330` has Ubuntu and Windows PASS and macOS CANCELLED in [run 47402715949](https://github.com/Guruprasath-Annadurai/Syllog/actions/runs/47402715949), as observed during the CTO review. Full hosted CI on this tip and independent qualification remain pending; the earlier three-OS pass belongs only to `7607170528dd1eaa73ea90f336b5cf7e0e4686b2`.

@@ -1,6 +1,8 @@
 # Syllog Master Architecture
 
-**Status:** Authoritative parallel architecture proposal for the six approved
+**Version:** v1.1 — founder-approved strategic architecture (SYLLOG-FD-002).
+
+**Status:** Authoritative target architecture for the seven approved
 pillars. This document does not replace the implemented architecture in
 [`docs/architecture.md`](../architecture.md); it defines the target structure and
 the boundary between what exists today and what is still proposed.
@@ -30,14 +32,15 @@ This proposal preserves the approved strategic goals:
 - advanced intelligence research;
 - collective-intelligence systems;
 - controlled algorithm discovery;
-- reproducible research toward AGI and ASI.
+- reproducible research toward AGI and ASI;
+- safe, competitive systems programming and progressive compiler independence.
 
 It does **not** claim that AGI or ASI has been achieved. It does not claim
 production readiness, Rust-equivalent memory safety, formal verification, or
 safe autonomous self-improvement. Those claims require the independent gates in
 [`SYLLOG_LAUNCH_ACCEPTANCE.md`](SYLLOG_LAUNCH_ACCEPTANCE.md).
 
-## 2. The six pillars
+## 2. The seven pillars
 
 | Pillar | Mission | Current repository evidence | Truthful status |
 | --- | --- | --- | --- |
@@ -47,6 +50,7 @@ safe autonomous self-improvement. Those claims require the independent gates in
 | **4. Syllog Collective** | Governed collective-intelligence systems with auditable coordination | No collective runtime | **PROPOSED** |
 | **5. Syllog Discovery** | Controlled algorithm discovery with sandboxing, evaluation, and promotion gates | No discovery engine; `evo`/`asi_loop` explicitly post-1.0 | **PROPOSED** |
 | **6. Syllog Lab** | Reproducible research environment for experiments, evidence, and review | No lab runner or experiment store | **PROPOSED** |
+| **7. Syllog Systems** | Safe native systems programming, native execution and eventual compiler self-hosting | Existing Rust bootstrap compiler, verified IR and Wasm/reference execution; native backend and self-hosting not qualified | **PROPOSED** |
 
 “Proposed” means no implementation exists in the baseline. A proposal is not a
 milestone completion.
@@ -287,6 +291,14 @@ The Lab is the reproducibility layer used by Train, AI, Collective, and
 Discovery. It must be usable without paid services and must fail closed when a
 required artifact or environment is missing.
 
+## 9A. Pillar 7 — Syllog Systems
+
+**Status:** `PROPOSED`. The Rust bootstrap compiler remains authoritative until a qualified successor exists. Syllog Systems is shared infrastructure, not a second language or a replacement for the six existing pillars.
+
+Required architecture: documented memory/resource and concurrency semantics; native target and ABI contracts; safe FFI boundaries; native runtime and standard-library foundations; verified backend parity; reproducible bootstrapping; signed artifacts, rollback and independent qualification. Native execution must not inherit Wasm sandbox claims without equivalent evidence. Select a backend through a reviewed feasibility ADR, not by assumption.
+
+Migration: Rust stage-0 compiler -> native feasibility -> Syllog-written components -> compiler in Syllog -> repeated self-compilation and independent comparison -> operational independence for supported builds. Retain the Rust bootstrap and recovery path. Full self-hosting and Rust retirement are post-1.0 objectives, not launch blockers. All support claims must be scoped to independently verified targets. See [SYLLOG_SYSTEMS_PROGRAMME.md](SYLLOG_SYSTEMS_PROGRAMME.md).
+
 ## 10. Cross-pillar contracts
 
 1. **Version everything at a boundary.** Source editions, diagnostics, manifest,
@@ -347,17 +359,17 @@ The following changes require an ADR or RFC before implementation:
 - collective identity, task, and evidence protocols;
 - discovery candidate and promotion formats;
 - lab experiment and artifact formats;
-- any change to the six-pillar strategy.
+- native backend, memory/concurrency model, ABI/FFI, bootstrap trust and any change to the seven-pillar strategy.
 
 ## 14. Current architecture verdict
 
 The language spine is real, tested in part, and intentionally narrow. Train,
-Collective, Discovery, and Lab are architecture proposals, not implementations.
+Collective, Discovery, Lab, and Systems are architecture proposals, not implementations.
 Syllog AI has working provider/pipeline prototypes but no compiled end-to-end
 agent graph. The correct description of the baseline is:
 
 > An experimental compiler and bounded runtime with package, registry, and
-> provider prototypes, plus an approved architecture for six pillars that are
+> provider prototypes, plus an approved architecture for seven pillars that are
 > not yet complete.
 
 No statement in this document is an independent qualification.

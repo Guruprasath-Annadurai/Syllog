@@ -1,12 +1,12 @@
 # Syllog Master Roadmap to V1
 
 **Status:** Authoritative roadmap proposal for the Windows parallel foundation
-workstream. It sequences the six approved pillars from the current experimental
+workstream. It sequences the seven approved pillars from the current experimental
 compiler to the public Syllog 1.0 launch.
 
 **Baseline:** `main` at `1a6fe3074d6545abe367997a9ef05ed468d00512`.
 
-**Date:** 2026-12-04.
+**Architecture alignment:** v1.1 / SYLLOG-FD-002.
 
 **Rule:** A milestone is complete only when its acceptance evidence is attached
 to the exact commit and tree, and independent qualification is recorded where
@@ -30,7 +30,7 @@ are distinct states.
 
 | ID | Milestone | Pillar(s) | Depends on | Current status |
 | --- | --- | --- | --- | --- |
-| M0 | Repository truth and reproducible baseline | Cross-cutting | — | **LOCAL_TEST_PASS / HOSTED_CI_PASS (PENDING_INDEPENDENT_QUALIFICATION)** |
+| M0 | Repository truth and reproducible baseline | Cross-cutting | — | **LOCAL_TEST_PASS / HOSTED_CI_PARTIAL (PENDING_INDEPENDENT_QUALIFICATION)** |
 | M1 | Language 0.1 core freeze | Language | M0 | **PARTIAL** |
 | M2 | Developer ecosystem and package-wide tooling | Language, AI | M1 | **PARTIAL** |
 | M3 | Typed AI programming and capability-safe agents | AI | M1, M2 | **PROTOTYPE** |
@@ -244,10 +244,14 @@ These run through every milestone and cannot be deferred to launch:
 - **Evidence:** exact commit/tree, toolchain, commands, exit codes, artifacts,
   and known limitations for every claim.
 
+## 6A. Syllog Systems cross-cutting programme
+
+Preserve M0–M11, the existing launch acceptance gates, and H2 2028 as a planning target subject to readiness. M0–M1: preserve bootstrap and semantics; M2: tooling; M3–M5: memory/concurrency model and native feasibility ADRs; M6–M9: bounded native execution and performance experiments; M10: cross-platform native and self-hosting feasibility; M11: release only qualified capabilities. Post-1.0: full self-hosting and progressive Rust dependency retirement. These are gated planning horizons, not evidence of completion or new mandatory 1.0 features. See [SYLLOG_SYSTEMS_PROGRAMME.md](SYLLOG_SYSTEMS_PROGRAMME.md).
+
 ## 7. Current roadmap verdict
 
 M0 (`Repository truth and reproducible baseline`) has achieved
-`LOCAL_TEST_PASS` and `HOSTED_CI_PASS` on `opencode/syllog-omega-win-02-security`
+`LOCAL_TEST_PASS` (reported) and partial hosted CI on the current `opencode/syllog-omega-win-02-security` tip
 (PR #5) and awaits `INDEPENDENTLY_QUALIFIED` review (`CONDITIONAL_GO` into
 non-conflicting M1/M2 work). M1 has an unmerged historical branch
 (`origin/layer-1-language-core` at `196c2d535350bd370d809c18f60c36d2c6ac8bcd`)
@@ -256,3 +260,5 @@ M2 has a documented package-compilation gap (`DEV-01`–`DEV-10`). M3 has
 prototypes but no end-to-end compiled agent graph. M4–M11 remain proposals. The
 original Mac OMEGA-01 candidate (`15bf4dae42b4edc72c5bdaf53757b5e729161eb6`)
 remains inaccessible and `NO_GO` and is not advanced by this roadmap.
+
+The exact security tip `76e84143f077750f9ea3cc968cd498a3b2d5a330` has Ubuntu and Windows PASS and macOS CANCELLED in [run 47402715949](https://github.com/Guruprasath-Annadurai/Syllog/actions/runs/47402715949), as observed during the CTO review. Full hosted CI on this tip and independent qualification remain pending; the earlier three-OS pass belongs only to `7607170528dd1eaa73ea90f336b5cf7e0e4686b2`.

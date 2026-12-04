@@ -210,3 +210,9 @@ independent-qualifier role.
 compiler/runtime with meaningful tests and prototypes, not a production launch
 candidate. The Windows parallel workstream does not change the Mac OMEGA-01
 `NO_GO` verdict.
+
+## 8. Architecture v1.1 — Systems release boundary
+
+Syllog Systems is founder-approved strategic scope, not evidence of a native production backend. M0–M11 and all G1–G8 gates remain mandatory. Full native parity, self-hosting and Rust dependency retirement are not mandatory for 1.0. Any native capability actually shipped must have its own supported-target conformance, ABI, memory/concurrency safety, capability enforcement, provenance and independent review evidence. Unqualified native features remain experimental or excluded. See [SYLLOG_SYSTEMS_PROGRAMME.md](SYLLOG_SYSTEMS_PROGRAMME.md).
+
+The exact security tip `76e84143f077750f9ea3cc968cd498a3b2d5a330` has Ubuntu and Windows PASS and macOS CANCELLED in [run 47402715949](https://github.com/Guruprasath-Annadurai/Syllog/actions/runs/47402715949), as observed during the CTO review. Full hosted CI on this tip and independent qualification remain pending; the earlier three-OS pass belongs only to `7607170528dd1eaa73ea90f336b5cf7e0e4686b2`.
