@@ -84,7 +84,21 @@ were used. No paid service was used.
 Because `scripts/ci.sh` uses `set -e`, the two CLI checks after `cargo deny`
 were not reached by the script. They were run separately and passed.
 
-### 3.4 Advisory findings
+### 3.4 Hosted CI finalization
+
+Hosted run
+<https://github.com/Guruprasath-Annadurai/Syllog/actions/runs/47326667006>
+was completed for commit `e762daf1a9ab2468d9c9b2808165c424e1b72344` and
+concluded `failure` on Ubuntu, Windows, and macOS. In every job the failing step
+was `Run repository gates`; the failing command was `cargo deny check`, which
+reported `advisories FAILED, bans ok, licenses ok, sources ok` and exited `1`.
+Formatting, Clippy, 174 tests, and the workspace build passed first on all three
+hosts. The two ignored provider tests were not executed and are not passes.
+Job IDs and exact timestamps are in
+[`SYLLOG_HOSTED_CI_EVIDENCE.md`](SYLLOG_HOSTED_CI_EVIDENCE.md). This is a
+verified hosted failure, not a prediction.
+
+### 3.5 Advisory findings
 
 The advisory database reports 18 vulnerabilities in the locked graph:
 
@@ -135,8 +149,9 @@ changes; run the runtime sandbox and Wasm conformance tests explicitly.
 - The Mac OMEGA-01 worktree, branch, commit, Bool regression tests, and reported
   `ed25519-dalek` 3.0 upgrade are absent from this host and from GitHub. They are
   not reviewed or claimed here.
-- Hosted Linux/macOS/Windows CI for this branch had not run at handoff-writing
-  time. Local success is not `HOSTED_CI_PASS`.
+- Hosted Linux/macOS/Windows CI for this branch is verified as `failure` at
+  `cargo deny check`. Local success is not `HOSTED_CI_PASS`; the recorded hosted
+  result is a red gate.
 - No independent reviewer has reproduced this baseline.
 - Live provider tests remain ignored by default; no credentials or quota were
   used.
@@ -245,8 +260,9 @@ It is a parallel foundation and documentation workstream.
 
 1. **Authorized dependency hardening:** update the 18 advisory-affected packages,
    review the lockfile diff, and re-run `bash scripts/ci.sh`.
-2. **Hosted CI:** confirm the three-OS matrix for this documentation commit and
-   record the run URLs.
+2. **Hosted CI:** the documentation commit has a verified three-OS failure at
+   `cargo deny check`; obtain a fresh three-OS run after remediation. Do not
+   describe the current run as a pass.
 3. **Package-wide compilation service:** make `check` and the dev server use the
    same `compile_package` path as `build`/`run`.
 4. **Dev server integration:** wire the compiler database, package source set,
@@ -267,6 +283,7 @@ It is a parallel foundation and documentation workstream.
 - Formatting, Clippy, 174 tests, and the workspace build pass locally.
 - The canonical gate is red because of 18 RustSec advisories; no suppression was
   added.
-- Hosted CI and independent qualification are not claimed.
+- Hosted three-OS CI is verified as a failure at `cargo deny check`; it is not a
+  pass. Independent qualification is not claimed.
 - The Mac OMEGA-01 candidate remains unverified and `NO_GO`.
 - Syllog is not launch-ready and no AGI/ASI claim is made.

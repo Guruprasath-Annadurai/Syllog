@@ -179,6 +179,30 @@ locally, but the canonical gate is correctly red. A green local test result must
 not be presented as a full CI pass.
 <!-- CI_EVIDENCE_END -->
 
+### 5.1 Hosted three-OS finalization
+
+The draft pull request for this documentation commit is
+<https://github.com/Guruprasath-Annadurai/Syllog/pull/4>. Hosted CI run
+<https://github.com/Guruprasath-Annadurai/Syllog/actions/runs/47326667006>
+completed with conclusion `failure` for all three matrix jobs. Full job IDs,
+timestamps, and log conclusions are recorded in
+[`SYLLOG_HOSTED_CI_EVIDENCE.md`](SYLLOG_HOSTED_CI_EVIDENCE.md).
+
+| OS | Job ID | Conclusion | Failing step |
+| --- | --- | --- | --- |
+| Ubuntu | `145019458221` | `failure` | `Run repository gates` — `cargo deny check` |
+| Windows | `145019457996` | `failure` | `Run repository gates` — `cargo deny check` |
+| macOS | `145019457699` | `failure` | `Run repository gates` — `cargo deny check` |
+
+All three logs show formatting, Clippy, tests, and the workspace build passing
+before `cargo deny check` reports `advisories FAILED, bans ok, licenses ok,
+sources ok` and exits `1`. The 174-passed / 0-failed / 2-ignored totals match on
+all three hosts. The two ignored tests are
+`openai_live_stream_returns_at_least_one_token` and
+`anthropic_live_stream_returns_at_least_one_token`; they were not executed and
+are not passes. This is a verified hosted failure, not a prediction. The failure
+cause is the same advisory set documented above.
+
 ## 6. Test inventory
 
 The workspace contains 34 integration test files plus crate unit tests and the
@@ -219,7 +243,9 @@ implementation.
 10. Live provider tests are ignored by default and were not run.
 11. The Mac OMEGA-01 candidate is inaccessible in this environment and remains
     `NO_GO` until its own gates are verified.
-12. Hosted three-OS CI for this branch is not yet verified.
+12. Hosted three-OS CI for this branch is verified as `failure`; all three jobs
+    stopped at `cargo deny check` with the advisory findings below. This is not
+    a hosted pass.
 13. The canonical gate fails at cargo-deny with 18 newly published RustSec
     advisories. The lockfile was not changed and no suppression was added.
 
@@ -264,6 +290,7 @@ report:
 - review and remediation of the 18 RustSec advisory findings;
 - review of the dependency and advisory evidence;
 - review of the DEV-01–DEV-10 contracts against the eventual implementation;
-- three-OS hosted CI confirmation;
+- three-OS hosted CI confirmation after advisory remediation (the current
+  documented run is a verified failure);
 - reconciliation with the Mac OMEGA-01 candidate;
 - launch acceptance in [`SYLLOG_LAUNCH_ACCEPTANCE.md`](SYLLOG_LAUNCH_ACCEPTANCE.md).

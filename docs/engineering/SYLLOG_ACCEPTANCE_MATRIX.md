@@ -48,7 +48,7 @@ OMEGA-01 candidate, not evidence that the contracts already pass.
 | Formatter/LSP | — | `SPECIFIED` | Not implemented |
 | Provider adapters | proxy/provider tests | `PARTIAL` | No compiled `.syl` agent graph |
 | Live provider qualification | ignored tests | `BLOCKED` | Requires credentials/quota |
-| Three-OS hosted CI | workflow definition | `BLOCKED / NOT_VERIFIED` | Not run for this branch |
+| Three-OS hosted CI | run `47326667006` | `FAILED` | Ubuntu, Windows, and macOS all failed at `cargo deny check`; 174 passed, 2 ignored per host |
 | Independent review | — | `SPECIFIED` | Not performed |
 
 ## 3. DEV contract conventions
