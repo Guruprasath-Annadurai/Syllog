@@ -292,7 +292,8 @@ impl Machine<'_> {
             Rvalue::Use(operand) => self.operand(operand, locals),
             Rvalue::Discriminant(operand) => match self.operand(operand, locals)? {
                 Value::Aggregate { discriminant, .. } => Ok(Value::U64(discriminant)),
-                _ => trap_result("discriminant read requires an aggregate"),
+                Value::Bool(value) => Ok(Value::U64(u64::from(value))),
+                _ => trap_result("discriminant read requires an aggregate or boolean"),
             },
             Rvalue::Aggregate {
                 discriminant,

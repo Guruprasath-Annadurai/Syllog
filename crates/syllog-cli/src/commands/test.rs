@@ -76,27 +76,64 @@ fn discover_target_tests(
     target: &syllog_project::Target,
     memory_bytes: u64,
 ) -> anyhow::Result<Vec<DiscoveredTest>> {
-    let source = std::fs::read_to_string(&target.path)
-        .with_context(|| format!("could not read {}", target.path.display()))?;
-    let compilation = syllog_compiler::compile(target.path.display().to_string(), &source);
-    if !compilation.success() {
-        bail!(
-            "test target {} did not compile:\n{}",
-            target.name,
-            syllog_compiler::render_human(&source, &compilation.diagnostics)
-        );
-    }
-    let hir = syllog_compiler::lower_to_hir(
+    let paths = super::project_source_paths(&target.path)?;
+    let has_dependencies = syllog_project::discover(&target.path)
+        .is_ok_and(|project| !project.manifest.dependencies.is_empty());
+    let hir = if paths.len() > 1 || has_dependencies {
+        let project =
+            syllog_project::discover(&target.path).context("could not discover Syllog project")?;
+        let mut source_text = std::collections::BTreeMap::new();
+        let mut sources = Vec::with_capacity(paths.len());
+        for path in &paths {
+            let source = std::fs::read_to_string(path)
+                .with_context(|| format!("could not read {}", path.display()))?;
+            let file = path
+                .strip_prefix(&project.root)
+                .unwrap_or(path)
+                .to_string_lossy()
+                .replace('\\', "/");
+            source_text.insert(file.clone(), source.clone());
+            sources.push(syllog_compiler::PackageSource { file, source });
+        }
+        let compilation = syllog_compiler::compile_package_executable(sources);
+        if !compilation.success() {
+            let rendered = compilation
+                .diagnostics
+                .iter()
+                .map(|diagnostic| {
+                    let source = source_text.get(&diagnostic.file).map_or("", String::as_str);
+                    syllog_compiler::render_human(source, std::slice::from_ref(diagnostic))
+                })
+                .collect::<String>();
+            bail!("test target {} did not compile:\n{rendered}", target.name);
+        }
         compilation
-            .ast
-            .as_ref()
-            .expect("successful compile has AST"),
-        compilation
-            .symbols
-            .as_ref()
-            .expect("successful compile has symbols"),
-    )
-    .map_err(|diagnostics| anyhow::anyhow!("test HIR lowering failed: {diagnostics:?}"))?;
+            .hir
+            .expect("successful package compilation has linked HIR")
+    } else {
+        let source = std::fs::read_to_string(&target.path)
+            .with_context(|| format!("could not read {}", target.path.display()))?;
+        let compilation =
+            syllog_compiler::compile_executable(target.path.display().to_string(), &source);
+        if !compilation.success() {
+            bail!(
+                "test target {} did not compile:\n{}",
+                target.name,
+                syllog_compiler::render_human(&source, &compilation.diagnostics)
+            );
+        }
+        syllog_compiler::lower_to_hir(
+            compilation
+                .ast
+                .as_ref()
+                .expect("successful compile has AST"),
+            compilation
+                .symbols
+                .as_ref()
+                .expect("successful compile has symbols"),
+        )
+        .map_err(|diagnostics| anyhow::anyhow!("test HIR lowering failed: {diagnostics:?}"))?
+    };
     let mir = syllog_compiler::lower_to_mir(&hir)
         .map_err(|diagnostics| anyhow::anyhow!("test MIR lowering failed: {diagnostics:?}"))?;
     let mut tests = Vec::new();

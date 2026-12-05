@@ -449,19 +449,42 @@ fn encode_rvalue(
             encode_operand(function, mir, left)?;
             encode_operand(function, mir, right)?;
             let unsigned = operand_type(mir, left) == Some(MirType::U64);
-            let instruction = match operator {
-                BinaryOp::Add => Instruction::I64Add,
-                BinaryOp::Subtract => Instruction::I64Sub,
-                BinaryOp::Multiply => Instruction::I64Mul,
-                BinaryOp::Divide if unsigned => Instruction::I64DivU,
-                BinaryOp::Divide => Instruction::I64DivS,
-                BinaryOp::Equal => Instruction::I64Eq,
-                BinaryOp::Less if unsigned => Instruction::I64LtU,
-                BinaryOp::Less => Instruction::I64LtS,
-                BinaryOp::And => Instruction::I64And,
-                BinaryOp::Or => Instruction::I64Or,
-            };
-            function.instruction(&instruction);
+            match operator {
+                BinaryOp::Add => {
+                    function.instruction(&Instruction::I64Add);
+                }
+                BinaryOp::Subtract => {
+                    function.instruction(&Instruction::I64Sub);
+                }
+                BinaryOp::Multiply => {
+                    function.instruction(&Instruction::I64Mul);
+                }
+                BinaryOp::Divide => {
+                    function.instruction(&if unsigned {
+                        Instruction::I64DivU
+                    } else {
+                        Instruction::I64DivS
+                    });
+                }
+                BinaryOp::Equal => {
+                    function.instruction(&Instruction::I64Eq);
+                    function.instruction(&Instruction::I64ExtendI32U);
+                }
+                BinaryOp::Less => {
+                    function.instruction(&if unsigned {
+                        Instruction::I64LtU
+                    } else {
+                        Instruction::I64LtS
+                    });
+                    function.instruction(&Instruction::I64ExtendI32U);
+                }
+                BinaryOp::And => {
+                    function.instruction(&Instruction::I64And);
+                }
+                BinaryOp::Or => {
+                    function.instruction(&Instruction::I64Or);
+                }
+            }
             Ok(())
         }
     }
