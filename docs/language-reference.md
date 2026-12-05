@@ -1,6 +1,6 @@
 # Syllog Language Reference Manual
 
-Version 0.1-draft · 18 August 2026
+Version 0.1-draft · 29 August 2026
 
 ## 1. Status and conformance
 
@@ -21,6 +21,11 @@ Sections 2–11 are design-only except where a rule is explicitly promoted in
 §14.1. Sections 12–13 and the experimental constructs in §11 are experimental.
 A tool must not claim full v1 conformance until every mandatory static and
 dynamic semantic has been promoted and implemented.
+
+The closed executable contract for the current compiler is
+[`docs/syllog-0.1-executable-profile.md`](syllog-0.1-executable-profile.md).
+Anything outside that profile is front-end/design syntax, not executable
+language behavior, even when parsing and type checking succeed.
 
 The design target is an expression-oriented language with explicit effects and
 domain constructs for bounded AI components. The current implementation has a
@@ -425,6 +430,7 @@ diagnostic behavior follows the compatibility policy in §15.
 | `SYL-RUNTIME-ENTRY-001` | A well-typed executable `main` returns a deterministic `()`/integer process result; incompatible return values emit `SYL2101`. |
 | `SYL-MODULE-SYNTAX-001` | A project source may declare one leading module path followed by imports with optional aliases; malformed declarations emit `SYL0001`. |
 | `SYL-ASYNC-AWAIT-001` | `await` is valid only in an `async fn`; use from a synchronous function emits `SYL2501`. |
+| `SYL-EXEC-SUBSET-001` | Strict compilation accepts only the closed 0.1 profile and emits `SYL3003` for parsed and typed constructs without equivalent interpreter and Wasm semantics. |
 
 ## 15. Diagnostics, profiles, and security
 

@@ -11,7 +11,8 @@ this summary.
 | --- | --- | --- |
 | Span-aware Pest parsing | `syllog-parser`, parser tests | No partial-AST recovery |
 | Diagnostics | human and JSON schema v1, compiler tests | No LSP UTF-16 adapter |
-| Core name/type analysis | `syllog-semantic`, semantic tests | Accepted syntax exceeds executable subset |
+| Core name/type analysis | `syllog-semantic`, semantic tests | Front-end syntax intentionally exceeds the closed executable subset |
+| Closed executable-profile diagnostics | `compile_executable`, `SYL3003`, compiler tests | The profile is deliberately small; broader constructs remain partial/planned |
 | Verified core MIR | `syllog-ir`, corruption tests | Verification is structural/type validation, not formal proof |
 | Reference execution | `syllog-interpreter`, conformance cases | Scalar/control-flow subset only |
 | Wasm emission/execution | `syllog-codegen-wasm`, `syllog-runtime` tests | No native backend; capability gaps remain |
@@ -34,8 +35,8 @@ this summary.
 
 ## Planned
 
-- Frozen, traceable Syllog 0.1 semantics across parser, HIR, MIR, interpreter,
-  and Wasm.
+- Promotion of additional constructs into the frozen, traceable Syllog 0.1
+  executable profile across HIR, MIR, interpreter, and Wasm.
 - Formatter, LSP, editor extension, API docs, release binaries, checksums, SBOM,
   and provenance attestations.
 - Production capability-safe agent graphs with typed tools, budgets, structured

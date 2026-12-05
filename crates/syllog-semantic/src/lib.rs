@@ -1003,6 +1003,16 @@ impl<'a> Analyzer<'a> {
     ) -> ResolvedType {
         let left_type = self.infer_expr(left, scope, None);
         let right_type = self.infer_expr(right, scope, Some(&left_type));
+        let (expected_side, actual_side, resolved_numeric) = match (&left_type, &right_type) {
+            (
+                ResolvedType::IntegerLiteral,
+                ResolvedType::Primitive(PrimitiveType::Signed(_) | PrimitiveType::Unsigned(_)),
+            )
+            | (ResolvedType::FloatLiteral, ResolvedType::Primitive(PrimitiveType::Float(_))) => {
+                (&right_type, &left_type, right_type.clone())
+            }
+            _ => (&left_type, &right_type, left_type.clone()),
+        };
         match operator {
             BinaryOperator::Equal
             | BinaryOperator::NotEqual
@@ -1010,7 +1020,7 @@ impl<'a> Analyzer<'a> {
             | BinaryOperator::LessEqual
             | BinaryOperator::Greater
             | BinaryOperator::GreaterEqual => {
-                self.require_compatible(&left_type, &right_type, right.span, "comparison");
+                self.require_compatible(expected_side, actual_side, right.span, "comparison");
                 bool_type()
             }
             BinaryOperator::And | BinaryOperator::Or => {
@@ -1019,8 +1029,8 @@ impl<'a> Analyzer<'a> {
                 bool_type()
             }
             _ => {
-                self.require_compatible(&left_type, &right_type, right.span, "binary operator");
-                left_type
+                self.require_compatible(expected_side, actual_side, right.span, "binary operator");
+                resolved_numeric
             }
         }
     }

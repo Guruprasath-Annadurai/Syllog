@@ -65,18 +65,20 @@ The same Rust 1.88.0 toolchain builds Syllog and installs the pinned
 ## Try the implemented subset
 
 ```bash
-cargo run -p syllog-cli -- check examples/hello_agent.syl
-cargo run -p syllog-cli -- check examples/semantic_frontend.syl --json
+cargo run -p syllog-cli -- check spec/cases/executable/scalar_pass.syl
+cargo run -p syllog-cli -- check spec/cases/executable/async_reject.syl --json
 cargo run -p syllog-cli -- build spec/cases/runtime/exit_42.syl \
   --target wasm32-syllog --output /tmp/exit_42.wasm
 cargo run -p syllog-cli -- run spec/cases/runtime/exit_42.syl \
   --fuel 100000 --memory-bytes 65536
 ```
 
-`hello_agent.syl`, `core_frontend.syl`, and `semantic_frontend.syl` are checked
-examples. The native, enterprise-agent, and autonomous-evolution files under
-`examples/` are non-executable design fixtures; they intentionally use syntax
-and libraries the compiler does not support.
+The strict CLI accepts only the
+[closed Syllog 0.1 executable profile](docs/syllog-0.1-executable-profile.md).
+`hello_agent.syl`, `core_frontend.syl`, and `semantic_frontend.syl` are
+front-end parser/type-system fixtures and may contain explicitly rejected
+runtime constructs. The native, enterprise-agent, and autonomous-evolution
+files under `examples/` are non-executable design fixtures.
 
 ## Project policy
 

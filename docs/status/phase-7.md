@@ -1,6 +1,6 @@
 # Phase 7 implementation ledger
 
-Updated: 2026-08-09
+Updated: 2026-08-29
 
 Checked items have executable tests in this repository. A checked implementation
 item is not a claim that an external provider accepted a live request; that
@@ -13,7 +13,7 @@ separate evidence is recorded below.
       transitions
 - [x] Conservative live-local frame metadata and one shared drop state
 - [x] Cancellation and panic run the shared drop path exactly once
-- [x] Wasm exports resumable step functions and embeds async-frame metadata
+- [x] Low-level Wasm emission can export resumable step metadata
 - [x] Pipeline fan-out uses a child scope that cancels and joins siblings
 - [x] Currently representable borrowed `Str` parameters and locals are rejected
       when an async function contains an `await`
@@ -24,6 +24,11 @@ separate evidence is recorded below.
 The borrow gate is deliberately conservative. Phase 8 added general reference
 syntax and rejects borrows crossing suspension, but complete field-sensitive
 region inference remains open in the Phase 8 ledger.
+
+Layer 1 audit correction: these state graphs count suspension points but do not
+lower source evaluation, live values, child tasks, cancellation, and drops into
+one executable machine. `compile_executable` therefore rejects `async fn` with
+`SYL3003`; the low-level graph/export tests are experimental evidence only.
 
 ## Gate 7.2 — Versioned provider ABI
 

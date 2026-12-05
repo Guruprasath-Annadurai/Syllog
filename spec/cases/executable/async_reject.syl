@@ -1,0 +1,3 @@
+fn ready() -> U64 { 1 }
+async fn job() -> U64 { await ready() }
+fn main() -> U64 { 0 }
