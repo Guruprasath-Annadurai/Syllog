@@ -7,14 +7,19 @@
 
 **Pinned CI environment:** Rust `1.88.0 (6b00bc388 2025-06-23)`, `cargo-deny 0.20.2`
 
-**Updated:** 2026-12-04
+**Updated:** 2026-12-05
 
 ---
 
-## 1. M0/M1 Convergence Branch — `antigravity/syllog-m1-convergence-mega02`
+## 1. M0/M1 Convergence Branch — `antigravity/syllog-m1-convergence-mega02` (Draft PR #7)
 
-- **Wasmtime remediation:** Updated `wasmtime` `36.0.21 -> 36.0.24` (`Cargo.lock` SHA-256 `437ed7b3e12c910cd2c11784b1143ab091c24b66ac93fb366cac295d11431b49`) to resolve `RUSTSEC-2026-0646` and `RUSTSEC-2026-0648` discovered on the 2026-12-05 macOS CI rerun.
-- **Hosted CI:** Recorded on the active draft PR after push.
+- **Wasmtime remediation (`4f0c1eb`):** Updated `wasmtime` `36.0.21 -> 36.0.24` (`Cargo.lock` SHA-256 `437ed7b3e12c910cd2c11784b1143ab091c24b66ac93fb366cac295d11431b49`) to resolve `RUSTSEC-2026-0646` and `RUSTSEC-2026-0648` discovered on the 2026-12-05 macOS CI rerun.
+- **Historical Candidate `0959d2d104d2a9d2d0aa5cc01525b532a382b776` (tree `54a70bb74a4ffc744afc81bcbb68ee723ac17802`):**
+  - Hosted CI run [`47553454945`](https://github.com/Guruprasath-Annadurai/Syllog/actions/runs/47553454945) — **`success`** across `ubuntu-latest` (`145778136307`, 7m3s), `macos-latest` (`145778135988`, 10m1s), and `windows-latest` (`145778136275`, 12m13s).
+  - Subsequent CTO review (`SYLLOG-M1-FINAL-CORRECTION-01`) identified Finding `D01` (wrapping Wasm arithmetic vs checked interpreter arithmetic) and MIR binary operator validation gaps; superseded by the successor commit on `antigravity/syllog-m1-convergence-mega02`.
+- **Successor Candidate (`SYLLOG-M1-FINAL-CORRECTION-01`):**
+  - Checked `I64`/`U64` Wasm arithmetic (`ARITH-01`–`ARITH-18`), strict MIR binary operator verification, and granular traceability matrix.
+  - Hosted CI: triggered on Draft PR #7 push; platform conclusions recorded on PR #7 and in the final CTO report.
 
 ---
 

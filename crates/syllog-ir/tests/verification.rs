@@ -1,8 +1,8 @@
 //! MIR verifier rejection contracts.
 
 use syllog_ir::{
-    BasicBlock, BlockId, Constant, DefId, LocalId, MirFunction, MirProgram, MirType, Operand,
-    Place, Rvalue, Statement, Terminator, VerificationError, verify,
+    BasicBlock, BinaryOp, BlockId, Constant, DefId, LocalId, MirFunction, MirProgram, MirType,
+    Operand, Place, Rvalue, Statement, Terminator, VerificationError, verify,
 };
 
 fn function(blocks: Vec<BasicBlock>, locals: Vec<MirType>, result: MirType) -> MirProgram {
@@ -251,4 +251,145 @@ fn rejects_overwriting_a_live_affine_local_without_drop() {
             ..
         }
     )));
+}
+
+fn binary_program(
+    ret_ty: MirType,
+    local_ty: MirType,
+    op: BinaryOp,
+    left: Constant,
+    right: Constant,
+) -> MirProgram {
+    function(
+        vec![BasicBlock {
+            statements: vec![Statement::Assign {
+                destination: Place::Local(LocalId(0)),
+                value: Rvalue::Binary {
+                    operator: op,
+                    left: Operand::Constant(left),
+                    right: Operand::Constant(right),
+                },
+            }],
+            terminator: Some(Terminator::Return),
+        }],
+        vec![local_ty],
+        ret_ty,
+    )
+}
+
+#[test]
+fn rejects_invalid_binary_operator_operand_and_result_combinations() {
+    assert!(
+        verify(&binary_program(
+            MirType::Bool,
+            MirType::Bool,
+            BinaryOp::Add,
+            Constant::Bool(true),
+            Constant::Bool(false),
+        ))
+        .is_err()
+    );
+
+    assert!(
+        verify(&binary_program(
+            MirType::Unit,
+            MirType::Unit,
+            BinaryOp::Subtract,
+            Constant::Unit,
+            Constant::Unit,
+        ))
+        .is_err()
+    );
+
+    let enum_def = DefId {
+        module: 0,
+        index: 7,
+    };
+    let enum_ty = MirType::Aggregate(enum_def);
+    let enum_mul = function(
+        vec![BasicBlock {
+            statements: vec![
+                Statement::Assign {
+                    destination: Place::Local(LocalId(1)),
+                    value: Rvalue::Aggregate {
+                        ty: enum_def,
+                        discriminant: 0,
+                        fields: Vec::new(),
+                    },
+                },
+                Statement::Assign {
+                    destination: Place::Local(LocalId(0)),
+                    value: Rvalue::Binary {
+                        operator: BinaryOp::Multiply,
+                        left: Operand::Copy(LocalId(1)),
+                        right: Operand::Copy(LocalId(1)),
+                    },
+                },
+            ],
+            terminator: Some(Terminator::Return),
+        }],
+        vec![enum_ty.clone(), enum_ty],
+        MirType::Aggregate(enum_def),
+    );
+    assert!(verify(&enum_mul).is_err(), "enum * enum must be rejected");
+
+    assert!(
+        verify(&binary_program(
+            MirType::Bool,
+            MirType::Bool,
+            BinaryOp::Less,
+            Constant::Bool(false),
+            Constant::Bool(true),
+        ))
+        .is_err()
+    );
+
+    assert!(
+        verify(&binary_program(
+            MirType::I64,
+            MirType::I64,
+            BinaryOp::Add,
+            Constant::I64(1),
+            Constant::U64(2),
+        ))
+        .is_err()
+    );
+
+    assert!(
+        verify(&binary_program(
+            MirType::Bool,
+            MirType::Bool,
+            BinaryOp::And,
+            Constant::I64(1),
+            Constant::I64(1),
+        ))
+        .is_err()
+    );
+}
+
+#[test]
+fn rejects_invalid_binary_result_and_corrupted_locals() {
+    assert!(
+        verify(&binary_program(
+            MirType::Bool,
+            MirType::Bool,
+            BinaryOp::Add,
+            Constant::I64(1),
+            Constant::I64(2),
+        ))
+        .is_err()
+    );
+
+    let corrupted_local = function(
+        vec![BasicBlock {
+            statements: vec![Statement::Assign {
+                destination: Place::Local(LocalId(0)),
+                value: Rvalue::Use(Operand::Constant(Constant::U64(1))),
+            }],
+            terminator: Some(Terminator::Return),
+        }],
+        vec![MirType::U64],
+        MirType::I64,
+    );
+    assert!(verify(&corrupted_local).is_err());
 }

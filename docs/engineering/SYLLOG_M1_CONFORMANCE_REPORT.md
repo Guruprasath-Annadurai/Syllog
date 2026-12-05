@@ -24,6 +24,12 @@
 | `diff_division_by_zero_traps_in_both_backends` | Interpreter `RuntimeError::Trap` vs Wasm `SandboxError::Execution` | `LOCAL_TEST_PASS` |
 | `diff_resource_exhaustion_stops_both_backends` | Interpreter `InstructionLimitExceeded` vs Wasm `FuelExhausted` | `LOCAL_TEST_PASS` |
 | `diff_invalid_source_and_invalid_ir_are_rejected_by_both_backends` | `compile_executable` rejection + `InvalidMir` rejection in both backends | `LOCAL_TEST_PASS` |
+| `diff_arith_01_to_13_overflow_underflow_and_div_by_zero_parity` | `ARITH-01`–`ARITH-13` checked overflow, underflow, and div-by-zero traps | `LOCAL_TEST_PASS` |
+| `diff_arith_14_15_non_overflowing_boundaries` | `ARITH-14`–`ARITH-15` signed/unsigned boundary operations | `LOCAL_TEST_PASS` |
+| `diff_arith_16_17_nested_and_cross_module_failure_propagation` | `ARITH-16`–`ARITH-17` nested and cross-module arithmetic trap propagation | `LOCAL_TEST_PASS` |
+| `diff_arith_18_generated_boundary_corpus` | `ARITH-18` 468-case signed/unsigned boundary matrix | `LOCAL_TEST_PASS` |
+| `diff_malformed_binary_mir_rejected_by_both_backends` | Malformed binary-operator MIR rejected by both backends before execution | `LOCAL_TEST_PASS` |
+| `diff_unit_and_enum_equality_and_unit_return` | `()` return, `() == ()`, and payload-free `enum == enum` | `LOCAL_TEST_PASS` |
 
 ## 3. Ownership, Effect & CLI Regression Suites
 

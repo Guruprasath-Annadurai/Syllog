@@ -315,17 +315,31 @@ fn supported_abi_type(ty: &MirType) -> Result<(), CodegenError> {
     }
 }
 
+#[derive(Clone, Copy)]
+struct ScratchLocals {
+    lhs: u32,
+    rhs: u32,
+    res: u32,
+}
+
 fn encode_function(
     mir: &MirFunction,
     indices: &BTreeMap<DefId, u32>,
 ) -> Result<Function, CodegenError> {
     let parameter_count = mir.parameter_count;
-    let non_parameters = u32::try_from(mir.locals.len())
-        .map_err(|_| CodegenError::UnsupportedOperation("too many locals".into()))?
-        .saturating_sub(parameter_count);
-    let mut function = Function::new([(non_parameters.saturating_add(1), ValType::I64)]);
-    let pc = u32::try_from(mir.locals.len())
+    let total_locals = u32::try_from(mir.locals.len())
         .map_err(|_| CodegenError::UnsupportedOperation("too many locals".into()))?;
+    let non_parameters = total_locals.saturating_sub(parameter_count);
+    let extra_locals = non_parameters
+        .checked_add(4)
+        .ok_or_else(|| CodegenError::UnsupportedOperation("too many locals".into()))?;
+    let mut function = Function::new([(extra_locals, ValType::I64)]);
+    let pc = total_locals;
+    let scratch = ScratchLocals {
+        lhs: pc + 1,
+        rhs: pc + 2,
+        res: pc + 3,
+    };
     function.instruction(&Instruction::I64Const(0));
     function.instruction(&Instruction::LocalSet(pc));
     function.instruction(&Instruction::Loop(BlockType::Empty));
@@ -337,7 +351,7 @@ fn encode_function(
             )?));
         function.instruction(&Instruction::I64Eq);
         function.instruction(&Instruction::If(BlockType::Empty));
-        encode_block(&mut function, mir, block, pc, indices)?;
+        encode_block(&mut function, mir, block, pc, scratch, indices)?;
         function.instruction(&Instruction::End);
     }
     function.instruction(&Instruction::Unreachable);
@@ -352,12 +366,13 @@ fn encode_block(
     mir: &MirFunction,
     block: &BasicBlock,
     pc: u32,
+    scratch: ScratchLocals,
     indices: &BTreeMap<DefId, u32>,
 ) -> Result<(), CodegenError> {
     for statement in &block.statements {
         match statement {
             Statement::Assign { destination, value } => {
-                encode_rvalue(function, mir, value)?;
+                encode_rvalue(function, mir, value, scratch)?;
                 encode_set_place(function, mir, destination)?;
             }
             Statement::Drop(Place::Local(_)) => {}
@@ -423,6 +438,7 @@ fn encode_rvalue(
     function: &mut Function,
     mir: &MirFunction,
     value: &Rvalue,
+    scratch: ScratchLocals,
 ) -> Result<(), CodegenError> {
     match value {
         Rvalue::Borrow { place, .. } => match place {
@@ -451,13 +467,13 @@ fn encode_rvalue(
             let unsigned = operand_type(mir, left) == Some(MirType::U64);
             match operator {
                 BinaryOp::Add => {
-                    function.instruction(&Instruction::I64Add);
+                    encode_checked_add(function, scratch, unsigned);
                 }
                 BinaryOp::Subtract => {
-                    function.instruction(&Instruction::I64Sub);
+                    encode_checked_sub(function, scratch, unsigned);
                 }
                 BinaryOp::Multiply => {
-                    function.instruction(&Instruction::I64Mul);
+                    encode_checked_mul(function, scratch, unsigned);
                 }
                 BinaryOp::Divide => {
                     function.instruction(&if unsigned {
@@ -488,6 +504,120 @@ fn encode_rvalue(
             Ok(())
         }
     }
+}
+
+fn encode_checked_add(function: &mut Function, scratch: ScratchLocals, unsigned: bool) {
+    function.instruction(&Instruction::LocalSet(scratch.rhs));
+    function.instruction(&Instruction::LocalSet(scratch.lhs));
+    function.instruction(&Instruction::LocalGet(scratch.lhs));
+    function.instruction(&Instruction::LocalGet(scratch.rhs));
+    function.instruction(&Instruction::I64Add);
+    function.instruction(&Instruction::LocalSet(scratch.res));
+    if unsigned {
+        // U64 addition overflows iff (lhs + rhs) <u lhs.
+        function.instruction(&Instruction::LocalGet(scratch.res));
+        function.instruction(&Instruction::LocalGet(scratch.lhs));
+        function.instruction(&Instruction::I64LtU);
+    } else {
+        // I64 addition overflows iff ((lhs ^ res) & (rhs ^ res)) <s 0.
+        function.instruction(&Instruction::LocalGet(scratch.lhs));
+        function.instruction(&Instruction::LocalGet(scratch.res));
+        function.instruction(&Instruction::I64Xor);
+        function.instruction(&Instruction::LocalGet(scratch.rhs));
+        function.instruction(&Instruction::LocalGet(scratch.res));
+        function.instruction(&Instruction::I64Xor);
+        function.instruction(&Instruction::I64And);
+        function.instruction(&Instruction::I64Const(0));
+        function.instruction(&Instruction::I64LtS);
+    }
+    function.instruction(&Instruction::If(BlockType::Empty));
+    function.instruction(&Instruction::Unreachable);
+    function.instruction(&Instruction::End);
+    function.instruction(&Instruction::LocalGet(scratch.res));
+}
+
+fn encode_checked_sub(function: &mut Function, scratch: ScratchLocals, unsigned: bool) {
+    function.instruction(&Instruction::LocalSet(scratch.rhs));
+    function.instruction(&Instruction::LocalSet(scratch.lhs));
+    if unsigned {
+        // U64 subtraction underflows iff lhs <u rhs.
+        function.instruction(&Instruction::LocalGet(scratch.lhs));
+        function.instruction(&Instruction::LocalGet(scratch.rhs));
+        function.instruction(&Instruction::I64LtU);
+        function.instruction(&Instruction::If(BlockType::Empty));
+        function.instruction(&Instruction::Unreachable);
+        function.instruction(&Instruction::End);
+        function.instruction(&Instruction::LocalGet(scratch.lhs));
+        function.instruction(&Instruction::LocalGet(scratch.rhs));
+        function.instruction(&Instruction::I64Sub);
+    } else {
+        // I64 subtraction overflows iff ((lhs ^ rhs) & (lhs ^ res)) <s 0.
+        function.instruction(&Instruction::LocalGet(scratch.lhs));
+        function.instruction(&Instruction::LocalGet(scratch.rhs));
+        function.instruction(&Instruction::I64Sub);
+        function.instruction(&Instruction::LocalSet(scratch.res));
+        function.instruction(&Instruction::LocalGet(scratch.lhs));
+        function.instruction(&Instruction::LocalGet(scratch.rhs));
+        function.instruction(&Instruction::I64Xor);
+        function.instruction(&Instruction::LocalGet(scratch.lhs));
+        function.instruction(&Instruction::LocalGet(scratch.res));
+        function.instruction(&Instruction::I64Xor);
+        function.instruction(&Instruction::I64And);
+        function.instruction(&Instruction::I64Const(0));
+        function.instruction(&Instruction::I64LtS);
+        function.instruction(&Instruction::If(BlockType::Empty));
+        function.instruction(&Instruction::Unreachable);
+        function.instruction(&Instruction::End);
+        function.instruction(&Instruction::LocalGet(scratch.res));
+    }
+}
+
+fn encode_checked_mul(function: &mut Function, scratch: ScratchLocals, unsigned: bool) {
+    function.instruction(&Instruction::LocalSet(scratch.rhs));
+    function.instruction(&Instruction::LocalSet(scratch.lhs));
+    function.instruction(&Instruction::LocalGet(scratch.lhs));
+    function.instruction(&Instruction::LocalGet(scratch.rhs));
+    function.instruction(&Instruction::I64Mul);
+    function.instruction(&Instruction::LocalSet(scratch.res));
+
+    function.instruction(&Instruction::LocalGet(scratch.rhs));
+    function.instruction(&Instruction::I64Const(0));
+    function.instruction(&Instruction::I64Ne);
+    function.instruction(&Instruction::If(BlockType::Empty));
+    if unsigned {
+        function.instruction(&Instruction::LocalGet(scratch.res));
+        function.instruction(&Instruction::LocalGet(scratch.rhs));
+        function.instruction(&Instruction::I64DivU);
+        function.instruction(&Instruction::LocalGet(scratch.lhs));
+        function.instruction(&Instruction::I64Ne);
+        function.instruction(&Instruction::If(BlockType::Empty));
+        function.instruction(&Instruction::Unreachable);
+        function.instruction(&Instruction::End);
+    } else {
+        // Guard i64::MIN * -1 before dividing res by rhs.
+        function.instruction(&Instruction::LocalGet(scratch.rhs));
+        function.instruction(&Instruction::I64Const(-1));
+        function.instruction(&Instruction::I64Eq);
+        function.instruction(&Instruction::If(BlockType::Empty));
+        function.instruction(&Instruction::LocalGet(scratch.lhs));
+        function.instruction(&Instruction::I64Const(i64::MIN));
+        function.instruction(&Instruction::I64Eq);
+        function.instruction(&Instruction::If(BlockType::Empty));
+        function.instruction(&Instruction::Unreachable);
+        function.instruction(&Instruction::End);
+        function.instruction(&Instruction::Else);
+        function.instruction(&Instruction::LocalGet(scratch.res));
+        function.instruction(&Instruction::LocalGet(scratch.rhs));
+        function.instruction(&Instruction::I64DivS);
+        function.instruction(&Instruction::LocalGet(scratch.lhs));
+        function.instruction(&Instruction::I64Ne);
+        function.instruction(&Instruction::If(BlockType::Empty));
+        function.instruction(&Instruction::Unreachable);
+        function.instruction(&Instruction::End);
+        function.instruction(&Instruction::End);
+    }
+    function.instruction(&Instruction::End);
+    function.instruction(&Instruction::LocalGet(scratch.res));
 }
 
 fn encode_operand(

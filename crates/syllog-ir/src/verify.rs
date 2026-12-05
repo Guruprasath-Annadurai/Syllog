@@ -763,13 +763,37 @@ fn verify_rvalue(
                 errors.push(type_error(function, block, left.clone(), right));
             }
             Some(match operator {
-                BinaryOp::Equal | BinaryOp::Less => MirType::Bool,
-                BinaryOp::And | BinaryOp::Or if left == MirType::Bool => MirType::Bool,
-                BinaryOp::And | BinaryOp::Or => {
-                    errors.push(type_error(function, block, MirType::Bool, left));
+                BinaryOp::Add | BinaryOp::Subtract | BinaryOp::Multiply | BinaryOp::Divide => {
+                    if !matches!(left, MirType::I64 | MirType::U64) {
+                        errors.push(type_error(function, block, MirType::I64, left.clone()));
+                    }
+                    left
+                }
+                BinaryOp::Less => {
+                    if !matches!(left, MirType::I64 | MirType::U64) {
+                        errors.push(type_error(function, block, MirType::I64, left));
+                    }
                     MirType::Bool
                 }
-                _ => left,
+                BinaryOp::Equal => {
+                    if !matches!(
+                        left,
+                        MirType::Unit
+                            | MirType::Bool
+                            | MirType::I64
+                            | MirType::U64
+                            | MirType::Aggregate(_)
+                    ) {
+                        errors.push(type_error(function, block, MirType::I64, left));
+                    }
+                    MirType::Bool
+                }
+                BinaryOp::And | BinaryOp::Or => {
+                    if left != MirType::Bool {
+                        errors.push(type_error(function, block, MirType::Bool, left));
+                    }
+                    MirType::Bool
+                }
             })
         }
     }

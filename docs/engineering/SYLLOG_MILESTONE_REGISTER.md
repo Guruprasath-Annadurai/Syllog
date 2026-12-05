@@ -114,9 +114,7 @@ interpreter/Wasm equivalence claim.
 **Progression criteria:** M1 freeze record approved; no open semantic blocker;
 conformance corpus reproducible on Linux, macOS, and Windows CI.
 
-**Current truthful status:** `PARTIAL` — compiler spine exists, but the
-executable subset is smaller than accepted syntax and ownership/async coverage
-is incomplete.
+**Current truthful status:** `LOCAL_TEST_PASS` (pending `M1-G15` hosted 3-OS CI on successor commit and `M1-G16` independent qualification) — Draft PR [#7](https://github.com/Guruprasath-Annadurai/Syllog/pull/7) on `antigravity/syllog-m1-convergence-mega02` converges `0959d2d` (Run `47553454945` 3/3 `SUCCESS`) with `SYLLOG-M1-FINAL-CORRECTION-01` (checked Wasm arithmetic `ARITH-01`–`ARITH-18` and strict MIR binary operator verification).
 
 ---
 
