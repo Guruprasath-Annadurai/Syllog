@@ -49,3 +49,28 @@ fn rejects_unknown_mixed_and_underdeclared_effect_bounds() {
         }));
     }
 }
+
+#[test]
+fn rejects_duplicate_effects_and_transitive_pure_bound_violations() {
+    for (source, code) in [
+        ("fn main() -> U64 !{pure, pure} { 1 }", "SYL2701"),
+        (
+            r#"
+            fn helper() -> String !{alloc} { "hi" }
+            fn caller() -> String !{pure} { helper() }
+            "#,
+            "SYL2702",
+        ),
+    ] {
+        let compilation = compile("effect-bounds.syl", source);
+        assert!(!compilation.success());
+        assert!(
+            compilation
+                .diagnostics
+                .iter()
+                .any(|d| d.phase == CompilationPhase::EffectCheck && d.diagnostic.code == code),
+            "expected {code}, got: {:#?}",
+            compilation.diagnostics
+        );
+    }
+}

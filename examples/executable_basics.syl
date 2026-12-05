@@ -1,0 +1,31 @@
+// Practical executable Syllog 0.1 example using only verified 0.1 constructs:
+// payload-free enums, I64/U64/Bool, comparisons, Boolean logic, match, and calls.
+
+enum Tier {
+    standard,
+    priority,
+}
+
+fn base_score(tier: Tier) -> I64 {
+    match tier {
+        Tier::standard => 20,
+        Tier::priority => 40,
+    }
+}
+
+fn within_budget(value: I64, limit: I64) -> Bool {
+    (0 < value) && (value < limit) || (value == limit)
+}
+
+fn bonus(eligible: Bool) -> I64 {
+    match eligible {
+        true => 2,
+        false => 0,
+    }
+}
+
+fn main() -> I64 {
+    let score = base_score(Tier::priority)
+    let ok = within_budget(score, 50)
+    score + bonus(ok)
+}

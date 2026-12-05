@@ -11,39 +11,22 @@
 
 ---
 
-## 1. Security Foundation Run — `opencode/syllog-omega-win-02-security` (PR #5)
+## 1. M0/M1 Convergence Branch — `antigravity/syllog-m1-convergence-mega02`
 
-- **Commit under test:** `7607170528dd1eaa73ea90f336b5cf7e0e4686b2`
-- **Tree under test:** `00e31b5965b5c8d0e58c972e73bd2afac9fadec6`
-- **Pull request:** <https://github.com/Guruprasath-Annadurai/Syllog/pull/5> (draft)
-- **Hosted CI run:** <https://github.com/Guruprasath-Annadurai/Syllog/actions/runs/47337706564>
-- **Workflow:** `CI` (`workspace` three-OS matrix)
-- **Overall run conclusion:** `success` (`HOSTED_CI_PASS` for commit `7607170528dd1eaa73ea90f336b5cf7e0e4686b2`)
+- **Wasmtime remediation:** Updated `wasmtime` `36.0.21 -> 36.0.24` (`Cargo.lock` SHA-256 `437ed7b3e12c910cd2c11784b1143ab091c24b66ac93fb366cac295d11431b49`) to resolve `RUSTSEC-2026-0646` and `RUSTSEC-2026-0648` discovered on the 2026-12-05 macOS CI rerun.
+- **Hosted CI:** Recorded on the active draft PR after push.
 
-### 1.1 Verified results by operating system
+---
 
-| OS | Job ID | Started (UTC) | Completed (UTC) | Conclusion | `cargo deny check` |
-| --- | --- | --- | --- | --- | --- |
-| Ubuntu (`ubuntu-latest`) | `145057224024` | 12:48:41 | 12:54:01 | `success` | `advisories ok, bans ok, licenses ok, sources ok` |
-| macOS (`macos-latest`) | `145057224077` | 12:48:43 | 12:57:47 | `success` | `advisories ok, bans ok, licenses ok, sources ok` |
-| Windows (`windows-latest`) | `145057223561` | 12:48:43 | 13:00:15 | `success` | `advisories ok, bans ok, licenses ok, sources ok` |
+## 2. Historical Governance & Security Runs (`239a231`, `76e8414`, `7607170`)
 
-Every step in `bash scripts/ci.sh` passed on all three operating systems:
+### 2.1 Governance PR #6 (`governance/syllog-architecture-v1.1`)
+- **Commit:** `239a231c4dea9141cb2e5727882962d6554dc66c` (tree `d8cba4fa413ae10c9d92b996ecbb40c804520c16`)
+- **Hosted CI run:** [`47407388741`](https://github.com/Guruprasath-Annadurai/Syllog/actions/runs/47407388741) — `success` across `windows-latest` (`145301465949`), `macos-latest` (`145301466468`), and `ubuntu-latest` (`145301466486`) prior to publication of `RUSTSEC-2026-0646`/`0648`.
 
-1. `cargo fmt --all -- --check` — `PASS`
-2. `cargo clippy --workspace --all-targets --all-features -- -D warnings` — `PASS`
-3. `cargo test --workspace --all-targets --all-features` — `PASS` (`193 passed, 0 failed, 2 ignored` across `60` test binaries on commit `7607170`)
-4. `cargo build --workspace --all-targets --all-features` — `PASS`
-5. `cargo deny check` — `PASS` (`advisories ok, bans ok, licenses ok, sources ok`)
-6. `cargo run --quiet -p syllog-cli -- check examples/hello_agent.syl` — `PASS`
-7. `cargo run --quiet -p syllog-cli -- check examples/semantic_frontend.syl --json` — `PASS`
-
-### 1.2 Ignored tests (not passes)
-
-| Test | File | Reason | Status |
-| --- | --- | --- | --- |
-| `openai_live_stream_returns_at_least_one_token` | `tests/provider-contract/tests/live_providers.rs` | Opt-in (`SYLLOG_LIVE_PROVIDER_TESTS=1`) + API credentials/quota | `IGNORED` |
-| `anthropic_live_stream_returns_at_least_one_token` | `tests/provider-contract/tests/live_providers.rs` | Opt-in (`SYLLOG_LIVE_PROVIDER_TESTS=1`) + API credentials/quota | `IGNORED` |
+### 2.2 Security PR #5 (`opencode/syllog-omega-win-02-security`)
+- **Tip `76e84143f077750f9ea3cc968cd498a3b2d5a330`:** Run [`47402715949`](https://github.com/Guruprasath-Annadurai/Syllog/actions/runs/47402715949) — `ubuntu-latest` (`145285101031`) `success`, `windows-latest` (`145285101880`) `success`, `macos-latest` initially `cancelled` (`145285101531`) and on bounded retry (`145773119236`) `failure` at `cargo deny check` due to newly published `wasmtime 36.0.21` advisories `RUSTSEC-2026-0646` and `RUSTSEC-2026-0648`.
+- **Prior commit `7607170528dd1eaa73ea90f336b5cf7e0e4686b2`:** Run [`47337706564`](https://github.com/Guruprasath-Annadurai/Syllog/actions/runs/47337706564) — `success` across `ubuntu-latest` (`145057224024`), `macos-latest` (`145057224077`), and `windows-latest` (`145057223561`) prior to publication of `RUSTSEC-2026-0646`/`0648`.
 
 ---
 

@@ -481,3 +481,68 @@ fn shadowed_reference_bindings_keep_their_outer_loan_live() {
     );
     assert!(diagnostics.contains(&"SYL2605".into()), "{diagnostics:?}");
 }
+
+#[test]
+fn nested_field_moves_preserve_sibling_branches_and_reject_ancestors() {
+    let ok = codes(
+        r"
+        struct Leaf { a: String b: String }
+        struct Outer { left: Leaf right: String }
+        fn take(value: String) -> U64 { 0 }
+        fn valid(outer: Outer) -> U64 {
+            let x = take(outer.left.a)
+            let y = take(outer.left.b)
+            take(outer.right)
+        }
+        ",
+    );
+    assert!(ok.is_empty(), "{ok:?}");
+
+    let bad = codes(
+        r"
+        struct Leaf { a: String b: String }
+        struct Outer { left: Leaf right: String }
+        fn take(value: String) -> U64 { 0 }
+        fn take_leaf(value: Leaf) -> U64 { 0 }
+        fn invalid(outer: Outer) -> U64 {
+            let x = take(outer.left.a)
+            take_leaf(outer.left)
+        }
+        ",
+    );
+    assert!(bad.contains(&"SYL2602".into()), "{bad:?}");
+}
+
+#[test]
+fn function_argument_move_prevents_subsequent_field_and_borrow_use() {
+    let diagnostics = codes(
+        r"
+        struct Pair { left: String right: String }
+        fn consume_pair(pair: Pair) -> U64 { 0 }
+        fn inspect(value: &String) -> U64 { 0 }
+        fn invalid(pair: Pair) -> U64 {
+            let dropped = consume_pair(pair)
+            inspect(&pair.right)
+        }
+        ",
+    );
+    assert!(diagnostics.contains(&"SYL2602".into()), "{diagnostics:?}");
+}
+
+#[test]
+fn scope_exit_ends_block_local_borrow_before_outer_move() {
+    let diagnostics = codes(
+        r"
+        fn inspect(value: &String) -> U64 { 0 }
+        fn consume(value: String) -> U64 { 0 }
+        fn valid(text: String) -> U64 {
+            let ignored = {
+                let r = &text
+                inspect(r)
+            }
+            consume(text)
+        }
+        ",
+    );
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
+}
