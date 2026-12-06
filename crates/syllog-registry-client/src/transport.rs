@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::StreamExt as _;
-use reqwest::header::{AUTHORIZATION, CONTENT_RANGE, RANGE};
+use reqwest::header::{AUTHORIZATION, CONTENT_RANGE, HeaderValue, RANGE};
 use semver::Version;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -122,6 +122,7 @@ pub enum RegistryTransportError {
 pub struct HttpRegistryClient {
     base_url: Arc<str>,
     credential: RegistryCredential,
+    authorization: HeaderValue,
     client: reqwest::Client,
 }
 
@@ -136,11 +137,11 @@ impl fmt::Debug for HttpRegistryClient {
 }
 
 impl HttpRegistryClient {
-    /// Creates a client with a total request deadline and no ambient proxy.
+    /// Creates a client with a total request deadline, redirect denial, and no ambient proxy.
     ///
     /// # Errors
     ///
-    /// Rejects invalid URLs, zero deadlines, and HTTP client configuration failures.
+    /// Rejects invalid URLs, zero deadlines, invalid credentials, and HTTP client configuration failures.
     pub fn new(
         base_url: impl Into<String>,
         credential: RegistryCredential,
@@ -151,6 +152,19 @@ impl HttpRegistryClient {
                 "deadline must be greater than zero".into(),
             ));
         }
+        let token = credential.0.trim();
+        if token.is_empty() {
+            return Err(RegistryTransportError::Configuration(
+                "registry bearer credential must not be empty".into(),
+            ));
+        }
+        let mut authorization = HeaderValue::from_str(&format!("Bearer {}", credential.0))
+            .map_err(|_| {
+                RegistryTransportError::Configuration(
+                    "registry bearer credential is not valid HTTP header data".into(),
+                )
+            })?;
+        authorization.set_sensitive(true);
         let base_url = base_url.into().trim_end_matches('/').to_owned();
         let parsed = reqwest::Url::parse(&base_url)
             .map_err(|error| RegistryTransportError::Configuration(error.to_string()))?;
@@ -163,19 +177,25 @@ impl HttpRegistryClient {
                 "registry URL must not contain credentials, a query, or a fragment".into(),
             ));
         }
-        let loopback = matches!(parsed.host_str(), Some("localhost" | "127.0.0.1" | "::1"));
-        if parsed.scheme() != "https" && !loopback {
+        let loopback = matches!(
+            parsed.host_str(),
+            Some("localhost" | "127.0.0.1" | "::1" | "[::1]")
+        );
+        let allowed_scheme = parsed.scheme() == "https" || (parsed.scheme() == "http" && loopback);
+        if !allowed_scheme {
             return Err(RegistryTransportError::Configuration(
                 "registry URL must use HTTPS except for loopback contract servers".into(),
             ));
         }
         let client = reqwest::Client::builder()
             .timeout(deadline)
+            .redirect(reqwest::redirect::Policy::none())
             .no_proxy()
             .build()?;
         Ok(Self {
             base_url: Arc::from(base_url),
             credential,
+            authorization,
             client,
         })
     }
@@ -304,7 +324,7 @@ impl HttpRegistryClient {
     }
 
     fn authorized(&self, request: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
-        request.header(AUTHORIZATION, format!("Bearer {}", self.credential.0))
+        request.header(AUTHORIZATION, self.authorization.clone())
     }
 }
 

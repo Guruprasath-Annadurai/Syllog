@@ -7,7 +7,7 @@ use std::env;
 use std::fs;
 use std::path::Path;
 use std::process::ExitCode;
-use syllog_compiler::{EditorReport, compile, render_human};
+use syllog_compiler::{EditorReport, compile_executable, render_human};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum DiagnosticFormat {
@@ -279,7 +279,7 @@ fn execute_new(args: &mut impl Iterator<Item = String>) -> anyhow::Result<ExitCo
 fn check_file(path: &Path, format: DiagnosticFormat) -> anyhow::Result<ExitCode> {
     let source =
         fs::read_to_string(path).with_context(|| format!("could not read {}", path.display()))?;
-    let compilation = compile(path.display().to_string(), &source);
+    let compilation = compile_executable(path.display().to_string(), &source);
 
     match format {
         DiagnosticFormat::Human => {
@@ -289,7 +289,7 @@ fn check_file(path: &Path, format: DiagnosticFormat) -> anyhow::Result<ExitCode>
             if compilation.success() {
                 let declaration_count = compilation.ast.as_ref().map_or(0, |ast| ast.items.len());
                 println!(
-                    "checked {} ({declaration_count} declarations; parse → validate → resolve → type-check → ownership → effect-check)",
+                    "checked {} ({declaration_count} declarations; parse → validate → resolve → type-check → ownership → effect-check → HIR → async frames → MIR → verify)",
                     path.display()
                 );
             }

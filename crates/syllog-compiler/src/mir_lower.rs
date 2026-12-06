@@ -232,6 +232,7 @@ fn mir_type_needs_drop(ty: &MirType) -> bool {
 struct ProgramIndex {
     types: BTreeMap<String, MirDefId>,
     variants: BTreeMap<DefId, (MirDefId, u64)>,
+    functions: BTreeMap<DefId, (Vec<MirType>, MirType)>,
 }
 
 impl ProgramIndex {
@@ -265,7 +266,23 @@ impl ProgramIndex {
                 }
             }
         }
-        Self { types, variants }
+        let mut index = Self {
+            types,
+            variants,
+            functions: BTreeMap::new(),
+        };
+        for definition in definitions.values() {
+            if let HirDefinitionKind::Function(function) = &definition.kind {
+                let params = function
+                    .parameters
+                    .iter()
+                    .map(|param| index.lower_type(&param.ty).unwrap_or(MirType::Unit))
+                    .collect();
+                let result = index.lower_type(&function.result).unwrap_or(MirType::Unit);
+                index.functions.insert(definition.id, (params, result));
+            }
+        }
+        index
     }
 
     fn lower_type(&self, ty: &ResolvedType) -> Option<MirType> {
@@ -484,15 +501,12 @@ impl<'a> FunctionBuilder<'a> {
     fn lower_binary_expression(
         &mut self,
         operator: BinaryOperator,
-        left: &TypedExpr,
-        right: &TypedExpr,
+        left_expr: &TypedExpr,
+        right_expr: &TypedExpr,
         expected: Option<&MirType>,
         span: Span,
     ) -> Operand {
-        let left = self.lower_expression(left, expected);
-        let operand_type = self.operand_type(&left).or_else(|| expected.cloned());
-        let right = self.lower_expression(right, operand_type.as_ref());
-        let result = if matches!(
+        let is_comparison = matches!(
             operator,
             BinaryOperator::Equal
                 | BinaryOperator::NotEqual
@@ -500,7 +514,23 @@ impl<'a> FunctionBuilder<'a> {
                 | BinaryOperator::LessEqual
                 | BinaryOperator::Greater
                 | BinaryOperator::GreaterEqual
-        ) {
+        );
+        let is_boolean = matches!(operator, BinaryOperator::And | BinaryOperator::Or);
+        let concrete_operand = self
+            .index
+            .lower_type(&left_expr.ty)
+            .or_else(|| self.index.lower_type(&right_expr.ty));
+        let operand_expected = if is_boolean {
+            Some(MirType::Bool)
+        } else if is_comparison {
+            concrete_operand
+        } else {
+            concrete_operand.or_else(|| expected.cloned())
+        };
+        let left = self.lower_expression(left_expr, operand_expected.as_ref());
+        let operand_type = self.operand_type(&left).or(operand_expected);
+        let right = self.lower_expression(right_expr, operand_type.as_ref());
+        let result = if is_comparison || is_boolean {
             MirType::Bool
         } else {
             operand_type.unwrap_or(MirType::Unit)
@@ -532,15 +562,23 @@ impl<'a> FunctionBuilder<'a> {
             self.error(expression.span, "only direct function calls are executable");
             return Operand::Constant(Constant::Unit);
         };
+        let signature = self.index.functions.get(&callee).cloned();
         let args = arguments
             .iter()
-            .map(|argument| self.lower_expression(argument, None))
+            .enumerate()
+            .map(|(index, argument)| {
+                let param_expected = signature.as_ref().and_then(|(params, _)| params.get(index));
+                self.lower_expression(argument, param_expected)
+            })
             .collect();
-        let result = expected.cloned().unwrap_or_else(|| {
-            self.index
-                .lower_type(&expression.ty)
-                .unwrap_or(MirType::Unit)
-        });
+        let result = signature
+            .map(|(_, result)| result)
+            .or_else(|| expected.cloned())
+            .unwrap_or_else(|| {
+                self.index
+                    .lower_type(&expression.ty)
+                    .unwrap_or(MirType::Unit)
+            });
         let destination = self.new_local(result);
         let next = self.new_block();
         self.terminate(Terminator::Call {

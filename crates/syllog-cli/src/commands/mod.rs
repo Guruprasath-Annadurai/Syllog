@@ -18,8 +18,8 @@ use std::path::{Path, PathBuf};
 use anyhow::Context;
 use semver::VersionReq;
 use syllog_compiler::{
-    PackageSource, analyze_effects, compile, compile_package, lower_async_state_machines,
-    lower_to_hir, lower_to_mir, render_human,
+    PackageSource, analyze_effects, compile_executable, compile_package_executable,
+    lower_async_state_machines, lower_to_hir, lower_to_mir, render_human,
 };
 use syllog_package::{ContentAddressedCache, LockedPackage, Resolution, read_lockfile};
 use syllog_project::TargetKind;
@@ -41,7 +41,7 @@ pub(crate) fn compile_program(path: &Path) -> anyhow::Result<Option<CompiledProg
     let path = paths.first().map_or(path, PathBuf::as_path);
     let source =
         fs::read_to_string(path).with_context(|| format!("could not read {}", path.display()))?;
-    let compilation = compile(path.display().to_string(), &source);
+    let compilation = compile_executable(path.display().to_string(), &source);
     if !compilation.success() {
         eprint!("{}", render_human(&source, &compilation.diagnostics));
         return Ok(None);
@@ -96,7 +96,7 @@ fn compile_package_program(
             .map(|source| (source.file.clone(), source.source.clone())),
     );
     sources.extend(dependencies);
-    let compilation = compile_package(sources);
+    let compilation = compile_package_executable(sources);
     if !compilation.success() {
         for diagnostic in &compilation.diagnostics {
             let source = source_text.get(&diagnostic.file).map_or("", String::as_str);

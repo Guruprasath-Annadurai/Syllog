@@ -53,8 +53,12 @@ impl HttpSseTransport {
         let endpoint = endpoint.into();
         let parsed = reqwest::Url::parse(&endpoint)
             .map_err(|error| HttpTransportConfigError::Invalid(error.to_string()))?;
-        let loopback = matches!(parsed.host_str(), Some("localhost" | "127.0.0.1" | "::1"));
-        if parsed.scheme() != "https" && !loopback {
+        let loopback = matches!(
+            parsed.host_str(),
+            Some("localhost" | "127.0.0.1" | "::1" | "[::1]")
+        );
+        let allowed_scheme = parsed.scheme() == "https" || (parsed.scheme() == "http" && loopback);
+        if !allowed_scheme {
             return Err(HttpTransportConfigError::Invalid(
                 "provider endpoint must use HTTPS except on loopback".into(),
             ));
@@ -326,7 +330,9 @@ fn protocol(message: impl Into<String>) -> ProviderError {
 
 #[cfg(test)]
 mod tests {
-    use super::{MAX_SSE_EVENT_BYTES, SseDecoder};
+    use std::time::Duration;
+
+    use super::{HttpSseTransport, MAX_SSE_EVENT_BYTES, SseDecoder};
 
     #[test]
     fn rejects_aggregate_multiline_events_over_the_limit() {
@@ -337,5 +343,24 @@ mod tests {
             .push(format!("data: {half}\n").as_bytes())
             .unwrap_err();
         assert!(error.to_string().contains("one-megabyte"));
+    }
+
+    #[test]
+    fn enforces_https_or_loopback_http_and_ipv6_loopback() {
+        for disallowed in [
+            "http://api.example.com/v1",
+            "http://[2001:db8::1]:8080/v1",
+            "ftp://127.0.0.1:8080/v1",
+        ] {
+            assert!(HttpSseTransport::new(disallowed, 1, Duration::from_secs(1)).is_err());
+        }
+        for allowed in [
+            "https://api.example.com/v1",
+            "http://127.0.0.1:8080/v1",
+            "http://localhost:8080/v1",
+            "http://[::1]:8080/v1",
+        ] {
+            assert!(HttpSseTransport::new(allowed, 1, Duration::from_secs(1)).is_ok());
+        }
     }
 }

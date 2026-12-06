@@ -165,7 +165,7 @@ max_memory_bytes = 65536
 }
 
 #[test]
-fn project_build_exports_resumable_async_frame_steps() {
+fn project_build_rejects_prototype_async_metadata_as_non_executable() {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path().join("async-app");
     let created = Command::new(env!("CARGO_BIN_EXE_syllog"))
@@ -185,14 +185,15 @@ fn project_build_exports_resumable_async_frame_steps() {
         .current_dir(&root)
         .output()
         .unwrap();
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("error[SYL3003]"), "{stderr}");
     assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
+        stderr.contains("async functions are prototype metadata"),
+        "{stderr}"
     );
-    let engine = wasmtime::Engine::default();
-    let module = wasmtime::Module::from_file(&engine, artifact).unwrap();
-    assert!(module.exports().any(
-        |export| export.name().starts_with("syllog_async_") && export.name().ends_with("_step")
-    ));
+    assert!(
+        !artifact.exists(),
+        "failed builds must not publish an artifact"
+    );
 }

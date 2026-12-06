@@ -2,7 +2,8 @@
 
 use std::path::Path;
 use syllog_spec_tests::{
-    CasePolarity, ExpectedOutcome, load_cases, load_normative_rule_ids, validate_rule_coverage,
+    CasePolarity, CompilationProfile, ExpectedOutcome, load_cases, load_normative_rule_ids,
+    validate_rule_coverage,
 };
 
 #[test]
@@ -11,7 +12,7 @@ fn load_cases_preserves_expected_diagnostic_codes() {
         .expect("repository path should resolve");
     let cases = load_cases(&repository.join("spec/cases")).expect("manifest should load");
 
-    assert_eq!(cases.len(), 26);
+    assert_eq!(cases.len(), 28);
     let unknown_value = cases
         .iter()
         .find(|case| case.source.ends_with("semantics/unknown_value.syl"))
@@ -84,8 +85,12 @@ fn compiler_outcomes_are_exact_and_deterministic() {
     for case in cases {
         let source =
             std::fs::read_to_string(&case.source).expect("fixture source should be readable");
-        let first = syllog_compiler::compile(case.source.display().to_string(), &source);
-        let second = syllog_compiler::compile(case.source.display().to_string(), &source);
+        let compiler = match case.profile {
+            CompilationProfile::Frontend => syllog_compiler::compile,
+            CompilationProfile::Executable => syllog_compiler::compile_executable,
+        };
+        let first = compiler(case.source.display().to_string(), &source);
+        let second = compiler(case.source.display().to_string(), &source);
         let first_codes = first
             .diagnostics
             .iter()

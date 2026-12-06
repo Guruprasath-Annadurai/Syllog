@@ -37,6 +37,8 @@ const REQUIRED_ROOT_DOCUMENTS: [&str; 5] = [
 pub struct ConformanceCase {
     /// Language edition used to compile the source.
     pub edition: String,
+    /// Compiler profile under test.
+    pub profile: CompilationProfile,
     /// Normalized absolute source path.
     pub source: PathBuf,
     /// Normative rule identifiers exercised by this source.
@@ -45,6 +47,17 @@ pub struct ConformanceCase {
     pub polarity: CasePolarity,
     /// Required compiler or runtime outcome.
     pub expected: ExpectedOutcome,
+}
+
+/// Compiler boundary exercised by one conformance case.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CompilationProfile {
+    /// Parser through semantic/effect analysis.
+    #[default]
+    Frontend,
+    /// Closed source-through-verified-MIR execution profile.
+    Executable,
 }
 
 /// The acceptance direction covered by a conformance fixture.
@@ -82,6 +95,8 @@ struct Manifest {
 #[derive(Debug, Deserialize)]
 struct ManifestCase {
     edition: String,
+    #[serde(default)]
+    profile: CompilationProfile,
     source: PathBuf,
     rules: Vec<String>,
     polarity: CasePolarity,
@@ -168,6 +183,7 @@ fn load_case(
     validate_polarity(&source, case.polarity, &expected)?;
     Ok(ConformanceCase {
         edition: case.edition,
+        profile: case.profile,
         source,
         rules: case.rules,
         polarity: case.polarity,
@@ -338,14 +354,14 @@ pub struct GovernanceIssue {
 }
 
 /// Validates required governance documents and every Markdown file in the
-/// governance and architecture-decision directories.
+/// governance, architecture-decision, and language-RFC directories.
 ///
 /// # Errors
 ///
 /// Returns an I/O error when an existing governance path cannot be read.
 pub fn validate_governance(repository: &Path) -> io::Result<Vec<GovernanceIssue>> {
     let mut paths: BTreeSet<PathBuf> = REQUIRED_DOCUMENTS.iter().map(PathBuf::from).collect();
-    for directory in ["docs/governance", "docs/adr"] {
+    for directory in ["docs/governance", "docs/adr", "docs/rfc"] {
         let absolute = repository.join(directory);
         match fs::read_dir(&absolute) {
             Ok(entries) => {

@@ -195,6 +195,22 @@
       "rules": ["SYL-ASYNC-AWAIT-001"],
       "polarity": "negative",
       "expected": { "kind": "diagnostics", "codes": ["SYL2501"] }
+    },
+    {
+      "edition": "2026",
+      "profile": "executable",
+      "source": "executable/scalar_pass.syl",
+      "rules": ["SYL-EXEC-SUBSET-001"],
+      "polarity": "positive",
+      "expected": { "kind": "pass" }
+    },
+    {
+      "edition": "2026",
+      "profile": "executable",
+      "source": "executable/async_reject.syl",
+      "rules": ["SYL-EXEC-SUBSET-001"],
+      "polarity": "negative",
+      "expected": { "kind": "diagnostics", "codes": ["SYL3003"] }
     }
   ]
 }
