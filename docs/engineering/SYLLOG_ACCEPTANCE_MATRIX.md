@@ -3,14 +3,12 @@
 **Status:** Acceptance matrix for the current baseline and detailed DEV-01
 through DEV-10 contracts for later integration.
 
-**Baseline:** `main` at `1a6fe3074d6545abe367997a9ef05ed468d00512`
-(tree `9173d8c9c3566f8375a35bb1a92b14f0236e8f8b`).
+**Baseline:** `main` at `5100e44c192fb7b1831b3a6fe304052217e93be7`
+(tree `490134c2e9325b94a8815fe28b2c5b749d3b8195`).
 
-**Date:** 2026-12-04.
+**Date:** 2026-12-06.
 
-**Important:** The dev-server implementation is intentionally not modified in
-this workstream. These are contracts for the reconciliation with the Mac
-OMEGA-01 candidate, not evidence that the contracts already pass.
+**Note:** M0 and M1 are formally closed (`M0_FORMALLY_CLOSED`, `M1_FORMALLY_CLOSED`) on `main` `5100e44`. M2 `DEV-01`–`DEV-10` contracts below define the acceptance target for `antigravity/syllog-m2-developer-ecosystem-mega01`.
 
 ## 1. Status vocabulary
 
@@ -32,25 +30,25 @@ OMEGA-01 candidate, not evidence that the contracts already pass.
 | --- | --- | --- | --- |
 | Pest parsing and spans | parser tests, spec cases | `IMPLEMENTED` | No partial-AST recovery |
 | Name/type resolution | semantic tests | `IMPLEMENTED` | Accepted syntax exceeds executable subset |
-| Ownership/borrowing | semantic ownership tests | `PARTIAL` | No field-sensitive moves or general regions |
+| Ownership/borrowing | semantic ownership tests | `PARTIAL` | Front-end field-sensitive moves; references excluded from 0.1 execution (`SYL3003`) |
 | Effects/capabilities | compiler/runtime tests | `PARTIAL` | No complete source intrinsics |
-| HIR/MIR | compiler/IR tests | `IMPLEMENTED` | Structural verifier, not a proof |
+| HIR/MIR | compiler/IR tests | `IMPLEMENTED` | Structural + binary/discriminant/affine verifier |
 | Interpreter | execution tests | `IMPLEMENTED` | Scalar/control-flow subset |
-| Wasm codegen | codegen tests | `IMPLEMENTED` | Core scalar/control-flow subset |
-| Wasmtime sandbox (`RT-01`–`RT-08`) | `runtime_qualification`, `runtime_consistency`, `sandbox_policy` | `LOCAL_TEST_PASS` / `HOSTED_CI_PASS` | No epoch deadlines or async host calls |
-| Package resolver/lockfile | package tests | `PARTIAL` | No remote index-to-lock; no resource budget |
-| Registry crypto & archive (`SEC-01`–`SEC-10`) | `security_qualification`, `contract` | `LOCAL_TEST_PASS` / `HOSTED_CI_PASS` | Protocol/client only; no production service |
-| HTTP/TLS/URL transport (`NET-01`–`NET-06`) | `transport_security_qualification`, `http_transport`, `http_contract` | `LOCAL_TEST_PASS` | Loopback HTTP contract servers; live endpoints opt-in |
-| Dependency advisory gate | `cargo deny check` (`0.20.2`) | `LOCAL_TEST_PASS` / `HOSTED_CI_PASS` | All 18 RustSec advisories + 1 yanked crate remediated; zero suppressions |
-| CLI package build/run | CLI tests | `IMPLEMENTED` | Package-wide only for build/run |
-| CLI package check | — | `KNOWN_GAP` | `check` compiles one file |
-| Dev server package compilation | rebuild test | `KNOWN_GAP` | Compiles target file only |
-| Dev server incremental database | compiler database tests | `PARTIAL` | Database exists but dev server does not use it |
-| Formatter/LSP | — | `SPECIFIED` | Not implemented |
+| Wasm codegen | codegen tests + `ARITH-01`–`18`, `AGG-01`–`10`, `DISC-01`–`13` | `INDEPENDENTLY_QUALIFIED` | Checked `I64`/`U64` arithmetic; payload-bearing aggregates rejected |
+| Wasmtime sandbox (`RT-01`–`RT-08`) | `runtime_qualification`, `runtime_consistency`, `sandbox_policy` | `INDEPENDENTLY_QUALIFIED` | No epoch deadlines or async host calls |
+| Package resolver/lockfile | package tests | `PARTIAL` | M2 target (`DEV-05`, lock/cache/vendor) |
+| Registry crypto & archive (`SEC-01`–`SEC-10`) | `security_qualification`, `contract` | `INDEPENDENTLY_QUALIFIED` | Protocol/client only; no production service |
+| HTTP/TLS/URL transport (`NET-01`–`NET-06`) | `transport_security_qualification`, `http_transport`, `http_contract` | `INDEPENDENTLY_QUALIFIED` | Loopback HTTP contract servers; live endpoints opt-in |
+| Dependency advisory gate | `cargo deny check` (`0.20.2`) | `INDEPENDENTLY_QUALIFIED` | `wasmtime 36.0.24`; zero suppressions |
+| CLI package build/run | CLI tests | `IMPLEMENTED` | Package-wide for build/run/test |
+| CLI package check | — | `KNOWN_GAP` | M2 target (`DEV-01`–`DEV-10`) |
+| Dev server package compilation | rebuild test | `KNOWN_GAP` | M2 target (`syllog-dev-server`) |
+| Dev server incremental database | compiler database tests | `PARTIAL` | Database exists; M2 wires dev server |
+| Formatter/LSP | — | `SPECIFIED` | M2 target |
 | Provider adapters | proxy/provider tests | `PARTIAL` | No compiled `.syl` agent graph |
 | Live provider qualification | `live_providers` (2 ignored) | `BLOCKED` | Requires external credentials/quota |
-| Three-OS hosted CI | run `47337706564` (PR #5) | `HOSTED_CI_PASS` | Ubuntu, macOS, and Windows passed on `7607170`; fresh CI runs per push |
-| Independent review | — | `SPECIFIED` | Not yet performed; never self-certified |
+| Three-OS hosted CI | run `47639609934` (`main` `5100e44`) | `HOSTED_CI_PASS` | Ubuntu, macOS, and Windows passed on `5100e44` |
+| Independent review | `SYLLOG-M0-M1-IQ-02` (`ddc94d9` / `666f8f9`) | `INDEPENDENTLY_QUALIFIED` | AI review session (not external human security certification) |
 
 ## 3. DEV contract conventions
 

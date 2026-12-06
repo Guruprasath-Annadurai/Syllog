@@ -69,10 +69,7 @@ self-certified by the implementing agent.
 - Two opt-in live provider tests (`openai_live_stream_returns_at_least_one_token`, `anthropic_live_stream_returns_at_least_one_token`) remain `IGNORED` (require external API credentials/quota).
 - Mac OMEGA-01 candidate (`15bf4dae42b4edc72c5bdaf53757b5e729161eb6`) remains absent from GitHub and unverified (`NO_GO` unchanged).
 
-**Current truthful status & progression decision:** `LOCAL_TEST_PASS` /
-partial hosted CI on the security tip (pending `INDEPENDENTLY_QUALIFIED`) — **`CONDITIONAL_GO`** to
-begin non-conflicting M1 language-freeze audit and M2 shared package-compilation
-service preparation once PR #5 lands or branches from this security baseline.
+**Current truthful status & progression decision:** **`M0_FORMALLY_CLOSED`** (`INDEPENDENTLY_QUALIFIED` under `SYLLOG-M0-M1-IQ-02`, integrated on `main` `5100e44c192fb7b1831b3a6fe304052217e93be7`, post-merge hosted CI `47639609934` 3/3 `SUCCESS`; see [`SYLLOG_M0_FINAL_CLOSURE.md`](SYLLOG_M0_FINAL_CLOSURE.md) and [`SYLLOG_INDEPENDENT_EVIDENCE_INDEX.md`](SYLLOG_INDEPENDENT_EVIDENCE_INDEX.md)). AI independence limit disclosed.
 
 ---
 
@@ -114,7 +111,7 @@ interpreter/Wasm equivalence claim.
 **Progression criteria:** M1 freeze record approved; no open semantic blocker;
 conformance corpus reproducible on Linux, macOS, and Windows CI.
 
-**Current truthful status:** `LOCAL_TEST_PASS` (pending `M1-G15` hosted 3-OS CI on successor commit and `M1-G16` independent qualification) — Draft PR [#7](https://github.com/Guruprasath-Annadurai/Syllog/pull/7) on `antigravity/syllog-m1-convergence-mega02` converges `0959d2d` (Run `47553454945` 3/3 `SUCCESS`) with `SYLLOG-M1-FINAL-CORRECTION-01` (checked Wasm arithmetic `ARITH-01`–`ARITH-18` and strict MIR binary operator verification).
+**Current truthful status:** **`M1_FORMALLY_CLOSED`** (`INDEPENDENTLY_QUALIFIED` under `SYLLOG-M0-M1-IQ-02`, integrated on `main` `5100e44c192fb7b1831b3a6fe304052217e93be7`, post-merge hosted CI `47639609934` 3/3 `SUCCESS`, `M2_AUTHORIZED_BY_FD_003`; see [`SYLLOG_M1_FINAL_CLOSURE.md`](SYLLOG_M1_FINAL_CLOSURE.md)).
 
 ---
 
