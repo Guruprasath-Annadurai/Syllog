@@ -1,0 +1,59 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Syllog",
+  "scopeName": "source.syllog",
+  "patterns": [
+    { "include": "#comments" },
+    { "include": "#strings" },
+    { "include": "#keywords" },
+    { "include": "#types" },
+    { "include": "#numbers" },
+    { "include": "#operators" }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        { "name": "comment.line.double-slash.syllog", "match": "//.*$" },
+        { "name": "comment.block.syllog", "begin": "/\\*", "end": "\\*/" }
+      ]
+    },
+    "strings": {
+      "patterns": [
+        {
+          "name": "string.quoted.double.syllog",
+          "begin": "\"",
+          "end": "\"",
+          "patterns": [
+            { "name": "constant.character.escape.syllog", "match": "\\\\." }
+          ]
+        }
+      ]
+    },
+    "keywords": {
+      "patterns": [
+        {
+          "name": "keyword.control.syllog",
+          "match": "\\b(fn|let|return|match|enum|type|state|agent|pipeline|safety_bound|module|use|as|pub|async|await|true|false)\\b"
+        }
+      ]
+    },
+    "types": {
+      "patterns": [
+        {
+          "name": "storage.type.syllog",
+          "match": "\\b(I8|I16|I32|I64|I128|Isize|U8|U16|U32|U64|U128|Usize|F16|F32|F64|Bool|Char|String|Str|Bytes|Option|Result)\\b"
+        }
+      ]
+    },
+    "numbers": {
+      "patterns": [
+        { "name": "constant.numeric.syllog", "match": "\\b[0-9][0-9_]*(\\.[0-9_]+)?\\b" }
+      ]
+    },
+    "operators": {
+      "patterns": [
+        { "name": "keyword.operator.syllog", "match": "(->|=>|::|==|!=|<=|>=|&&|\\|\\||[+\\-*/<>=!])" }
+      ]
+    }
+  }
+}

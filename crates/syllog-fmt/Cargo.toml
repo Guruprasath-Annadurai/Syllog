@@ -1,0 +1,16 @@
+[package]
+name = "syllog-fmt"
+description = "AST-validated, comment-preserving formatter for Syllog"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+syllog-parser = { path = "../syllog-parser", version = "0.1.0" }
+thiserror.workspace = true
+
+[lints]
+workspace = true

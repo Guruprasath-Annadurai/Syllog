@@ -45,15 +45,17 @@ fn execute(mut args: impl Iterator<Item = String>) -> anyhow::Result<ExitCode> {
         "vendor" => execute_vendor(&mut args),
         "fetch" => execute_fetch(&mut args),
         "publish" => execute_publish(&mut args),
+        "fmt" => execute_fmt(&mut args),
+        "lsp" => execute_lsp(&mut args),
         "help" | "--help" | "-h" => {
             println!(
-                "Syllog compiler\n\nUSAGE:\n    syllog new NAME [--template basic|agent|native]\n    syllog add NAME@RANGE\n    syllog fetch --registry URL\n    syllog vendor\n    syllog publish --dry-run\n    syllog publish --registry URL --nonce VALUE --source-revision ID\n    syllog check <file.syl> [--json|--diagnostic-format=json]\n    syllog dev [--json-events] [--once]\n    syllog test [--json]\n    syllog inspect project|hir|capabilities [--json]\n    syllog build <file.syl|project> --target wasm32-syllog --output PATH\n    syllog run <file.syl|project> [--fuel N] [--memory-bytes N]\n    syllog schema manifest"
+                "Syllog compiler\n\nUSAGE:\n    syllog new NAME [--template basic|agent|native]\n    syllog add NAME@RANGE\n    syllog fetch --registry URL\n    syllog vendor\n    syllog publish --dry-run\n    syllog publish --registry URL --nonce VALUE --source-revision ID\n    syllog check <file.syl|project> [--json|--diagnostic-format=json]\n    syllog fmt [<path>...] [--check]\n    syllog lsp\n    syllog dev [--json-events] [--once]\n    syllog test [--json]\n    syllog inspect project|hir|capabilities [--json]\n    syllog build <file.syl|project> --target wasm32-syllog --output PATH\n    syllog run <file.syl|project> [--fuel N] [--memory-bytes N]\n    syllog schema manifest"
             );
             Ok(ExitCode::SUCCESS)
         }
         other => {
             bail!(
-                "unknown command '{other}'; expected new, add, fetch, vendor, publish, check, dev, test, inspect, build, run, or schema"
+                "unknown command '{other}'; expected new, add, fetch, vendor, publish, check, fmt, lsp, dev, test, inspect, build, run, or schema"
             )
         }
     }
@@ -273,6 +275,62 @@ fn execute_new(args: &mut impl Iterator<Item = String>) -> anyhow::Result<ExitCo
         }
     }
     commands::new::execute(&env::current_dir()?, &name, &template)
+}
+
+fn execute_fmt(args: &mut impl Iterator<Item = String>) -> anyhow::Result<ExitCode> {
+    let mut check_only = false;
+    let mut paths = Vec::new();
+    for argument in args {
+        match argument.as_str() {
+            "--check" => check_only = true,
+            flag if flag.starts_with('-') => bail!("unknown fmt option '{flag}'"),
+            path => paths.push(std::path::PathBuf::from(path)),
+        }
+    }
+    if paths.is_empty() {
+        paths.push(env::current_dir()?);
+    }
+    let mut files = Vec::new();
+    for path in paths {
+        if path.is_file() {
+            files.push(path);
+        } else {
+            files.extend(syllog_workspace::collect_syl_sources(&path)?);
+        }
+    }
+    files.sort();
+    files.dedup();
+
+    let mut needs_formatting = false;
+    for file in files {
+        let original = std::fs::read_to_string(&file)
+            .with_context(|| format!("could not read {}", file.display()))?;
+        let formatted = syllog_fmt::format_source(&original)
+            .with_context(|| format!("could not format {}", file.display()))?;
+        if formatted != original {
+            if check_only {
+                eprintln!("would reformat {}", file.display());
+                needs_formatting = true;
+            } else {
+                std::fs::write(&file, formatted)
+                    .with_context(|| format!("could not write {}", file.display()))?;
+                println!("formatted {}", file.display());
+            }
+        }
+    }
+    Ok(if needs_formatting {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    })
+}
+
+fn execute_lsp(args: &mut impl Iterator<Item = String>) -> anyhow::Result<ExitCode> {
+    if let Some(argument) = args.next() {
+        bail!("unexpected lsp argument '{argument}'");
+    }
+    syllog_lsp::LanguageServer::run_stdio()?;
+    Ok(ExitCode::SUCCESS)
 }
 
 fn check_file(path: &Path, format: DiagnosticFormat) -> anyhow::Result<ExitCode> {

@@ -1620,8 +1620,10 @@ dependencies = [
  "syllog-codegen-wasm",
  "syllog-compiler",
  "syllog-dev-server",
+ "syllog-fmt",
  "syllog-interpreter",
  "syllog-ir",
+ "syllog-lsp",
  "syllog-package",
  "syllog-parser",
  "syllog-project",
@@ -1686,6 +1688,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "syllog-fmt"
+version = "0.1.0"
+dependencies = [
+ "syllog-parser",
+ "thiserror",
+]
+
+[[package]]
 name = "syllog-interpreter"
 version = "0.1.0"
 dependencies = [
@@ -1702,6 +1712,20 @@ name = "syllog-ir"
 version = "0.1.0"
 dependencies = [
  "serde",
+]
+
+[[package]]
+name = "syllog-lsp"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "serde",
+ "serde_json",
+ "syllog-compiler",
+ "syllog-fmt",
+ "syllog-parser",
+ "syllog-workspace",
+ "tempfile",
 ]
 
 [[package]]
