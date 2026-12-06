@@ -3,7 +3,9 @@
 ## 1. Candidate Under Review
 
 - **Repository**: `https://github.com/Guruprasath-Annadurai/Syllog`
+- **Draft PR**: `https://github.com/Guruprasath-Annadurai/Syllog/pull/11`
 - **Branch**: `antigravity/syllog-m2-developer-ecosystem-mega01`
+- **Verified Code Commit**: `3c400d4` (3-OS CI Run `47642900469` — 3/3 `success`)
 - **Authority Baseline**: `main` (`786bca705e6acaf188bd179410902402e828efce`)
 
 ## 2. Scope for Independent Qualification (IQ)

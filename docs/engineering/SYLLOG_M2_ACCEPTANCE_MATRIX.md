@@ -19,6 +19,6 @@
 | M2.10 | Three real reference applications | `examples/app01_compute`, `app02_decision`, `app03_packaged` | `crates/syllog-cli/tests/reference_apps.rs` | PASS |
 | M2.11 | Security regression & dependency tamper rejection | `tampered_locked_dependency_is_rejected`, zero `deny.toml` suppressions | `cargo deny check` + `reference_apps` | PASS |
 | M2.12 | Measured VM performance baselines | `docs/engineering/SYLLOG_M2_PERFORMANCE_REPORT.md` | Measured on Linux x86_64 Xeon 2.30GHz | PASS |
-| M2.13 | Canonical local CI (`scripts/ci.sh`) | `bash scripts/ci.sh` | Pending final Wave 3 run | IN_PROGRESS |
-| M2.14 | 3-OS Hosted CI verification | GitHub Actions (`ubuntu-latest`, `windows-latest`, `macos-latest`) | Pending push & PR | PENDING |
-| M2.15 | Independent IQ handoff | `docs/engineering/SYLLOG_M2_INDEPENDENT_REVIEW_HANDOFF.md` | Prepared for IQ | PENDING |
+| M2.13 | Canonical local CI (`scripts/ci.sh`) | `bash scripts/ci.sh` | Exited `0` (`advisories ok, bans ok, licenses ok, sources ok`) | PASS |
+| M2.14 | 3-OS Hosted CI verification | GitHub Actions Run `47642900469` (`ubuntu-latest`, `windows-latest`, `macos-latest`) | 3/3 `success` (`146061106082`, `146061106083`, `146061105824`) | PASS |
+| M2.15 | Independent IQ handoff | `docs/engineering/SYLLOG_M2_INDEPENDENT_REVIEW_HANDOFF.md` | PR #11 (`antigravity/syllog-m2-developer-ecosystem-mega01`) | READY_FOR_IQ |
