@@ -453,7 +453,16 @@ fn encode_rvalue(
         Rvalue::Use(operand) | Rvalue::Discriminant(operand) => {
             encode_operand(function, mir, operand)
         }
-        Rvalue::Aggregate { discriminant, .. } => {
+        Rvalue::Aggregate {
+            discriminant,
+            fields,
+            ..
+        } => {
+            if !fields.is_empty() {
+                return Err(CodegenError::UnsupportedOperation(
+                    "payload-bearing aggregate".into(),
+                ));
+            }
             function.instruction(&Instruction::I64Const(i64_bits(*discriminant)));
             Ok(())
         }

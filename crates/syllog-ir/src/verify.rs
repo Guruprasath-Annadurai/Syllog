@@ -743,7 +743,19 @@ fn verify_rvalue(
         }
         Rvalue::Use(operand) => operand_type(function, block, operand, defined, errors),
         Rvalue::Discriminant(operand) => {
-            operand_type(function, block, operand, defined, errors);
+            if let Some(ty) = operand_type(function, block, operand, defined, errors)
+                && !matches!(ty, MirType::Aggregate(_) | MirType::Bool)
+            {
+                errors.push(type_error(
+                    function,
+                    block,
+                    MirType::Aggregate(DefId {
+                        module: 0,
+                        index: 0,
+                    }),
+                    ty,
+                ));
+            }
             Some(MirType::U64)
         }
         Rvalue::Aggregate { ty, fields, .. } => {

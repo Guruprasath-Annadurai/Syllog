@@ -393,3 +393,113 @@ fn rejects_invalid_binary_result_and_corrupted_locals() {
     );
     assert!(verify(&corrupted_local).is_err());
 }
+
+#[test]
+fn rejects_invalid_discriminant_operands_disc_01_to_07() {
+    let disc_prog = |operand: Operand, dest_ty: MirType| {
+        function(
+            vec![BasicBlock {
+                statements: vec![Statement::Assign {
+                    destination: Place::Local(LocalId(0)),
+                    value: Rvalue::Discriminant(operand),
+                }],
+                terminator: Some(Terminator::Return),
+            }],
+            vec![dest_ty.clone()],
+            dest_ty,
+        )
+    };
+
+    // DISC-01..DISC-04: I64, U64, Unit, String operands rejected
+    assert!(
+        verify(&disc_prog(
+            Operand::Constant(Constant::I64(42)),
+            MirType::U64
+        ))
+        .is_err()
+    );
+    assert!(
+        verify(&disc_prog(
+            Operand::Constant(Constant::U64(42)),
+            MirType::U64
+        ))
+        .is_err()
+    );
+    assert!(verify(&disc_prog(Operand::Constant(Constant::Unit), MirType::U64)).is_err());
+    assert!(
+        verify(&disc_prog(
+            Operand::Constant(Constant::String("x".into())),
+            MirType::U64
+        ))
+        .is_err()
+    );
+
+    // DISC-05: Reference operand rejected
+    let ref_disc = function(
+        vec![BasicBlock {
+            statements: vec![
+                Statement::Assign {
+                    destination: Place::Local(LocalId(1)),
+                    value: Rvalue::Use(Operand::Constant(Constant::I64(7))),
+                },
+                Statement::Assign {
+                    destination: Place::Local(LocalId(2)),
+                    value: Rvalue::Borrow {
+                        mutable: false,
+                        place: Place::Local(LocalId(1)),
+                    },
+                },
+                Statement::Assign {
+                    destination: Place::Local(LocalId(0)),
+                    value: Rvalue::Discriminant(Operand::Copy(LocalId(2))),
+                },
+            ],
+            terminator: Some(Terminator::Return),
+        }],
+        vec![
+            MirType::U64,
+            MirType::I64,
+            MirType::Reference {
+                mutable: false,
+                inner: Box::new(MirType::I64),
+            },
+        ],
+        MirType::U64,
+    );
+    assert!(verify(&ref_disc).is_err());
+
+    // DISC-06..DISC-07: Valid operand assigned to wrong destination type (I64 / Bool instead of U64)
+    let agg_def = DefId {
+        module: 0,
+        index: 5,
+    };
+    let agg_bad_dest = function(
+        vec![BasicBlock {
+            statements: vec![
+                Statement::Assign {
+                    destination: Place::Local(LocalId(1)),
+                    value: Rvalue::Aggregate {
+                        ty: agg_def,
+                        discriminant: 1,
+                        fields: Vec::new(),
+                    },
+                },
+                Statement::Assign {
+                    destination: Place::Local(LocalId(0)),
+                    value: Rvalue::Discriminant(Operand::Move(LocalId(1))),
+                },
+            ],
+            terminator: Some(Terminator::Return),
+        }],
+        vec![MirType::I64, MirType::Aggregate(agg_def)],
+        MirType::I64,
+    );
+    assert!(verify(&agg_bad_dest).is_err());
+    assert!(
+        verify(&disc_prog(
+            Operand::Constant(Constant::Bool(true)),
+            MirType::Bool
+        ))
+        .is_err()
+    );
+}

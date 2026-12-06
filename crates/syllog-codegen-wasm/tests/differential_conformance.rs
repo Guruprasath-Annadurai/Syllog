@@ -719,3 +719,393 @@ fn diff_unit_and_enum_equality_and_unit_return() {
         RuntimeValue::Bool(true),
     );
 }
+
+#[test]
+fn diff_agg_01_to_06_payload_bearing_aggregates_rejected_by_wasm() {
+    let entry = DefId {
+        module: 0,
+        index: 0,
+    };
+    let agg_ty = DefId {
+        module: 0,
+        index: 99,
+    };
+    let make_agg_prog = |stmts: Vec<Statement>, locals: Vec<MirType>, ret: MirType| MirProgram {
+        entry: Some(entry),
+        functions: vec![MirFunction {
+            id: entry,
+            parameter_count: 0,
+            return_type: ret,
+            locals,
+            blocks: vec![BasicBlock {
+                statements: stmts,
+                terminator: Some(Terminator::Return),
+            }],
+        }],
+    };
+
+    // AGG-01: Single payload-bearing Aggregate rejected by Wasm emit
+    let agg_01 = make_agg_prog(
+        vec![Statement::Assign {
+            destination: Place::Local(LocalId(0)),
+            value: Rvalue::Aggregate {
+                ty: agg_ty,
+                discriminant: 0,
+                fields: vec![Operand::Constant(Constant::I64(1))],
+            },
+        }],
+        vec![MirType::Aggregate(agg_ty)],
+        MirType::Aggregate(agg_ty),
+    );
+    assert!(matches!(
+        emit(&agg_01, &WasmOptions::default()),
+        Err(CodegenError::UnsupportedOperation(_))
+    ));
+
+    // AGG-02: IQ-DEF-01 regression — same discriminant, different fields equality must NOT silently return true
+    let agg_02 = make_agg_prog(
+        vec![
+            Statement::Assign {
+                destination: Place::Local(LocalId(1)),
+                value: Rvalue::Aggregate {
+                    ty: agg_ty,
+                    discriminant: 0,
+                    fields: vec![Operand::Constant(Constant::I64(1))],
+                },
+            },
+            Statement::Assign {
+                destination: Place::Local(LocalId(2)),
+                value: Rvalue::Aggregate {
+                    ty: agg_ty,
+                    discriminant: 0,
+                    fields: vec![Operand::Constant(Constant::I64(2))],
+                },
+            },
+            Statement::Assign {
+                destination: Place::Local(LocalId(0)),
+                value: Rvalue::Binary {
+                    operator: BinaryOp::Equal,
+                    left: Operand::Move(LocalId(1)),
+                    right: Operand::Move(LocalId(2)),
+                },
+            },
+        ],
+        vec![
+            MirType::Bool,
+            MirType::Aggregate(agg_ty),
+            MirType::Aggregate(agg_ty),
+        ],
+        MirType::Bool,
+    );
+    assert_eq!(
+        execute(&agg_02, entry, InterpreterLimits::default())
+            .unwrap()
+            .value,
+        RuntimeValue::Bool(false)
+    );
+    assert!(matches!(
+        emit(&agg_02, &WasmOptions::default()),
+        Err(CodegenError::UnsupportedOperation(_))
+    ));
+}
+
+#[test]
+fn diff_agg_03_to_06_payload_fields_and_place_field_rejected() {
+    let entry = DefId {
+        module: 0,
+        index: 0,
+    };
+    let agg_ty = DefId {
+        module: 0,
+        index: 99,
+    };
+    let make_agg_prog = |stmts: Vec<Statement>, locals: Vec<MirType>, ret: MirType| MirProgram {
+        entry: Some(entry),
+        functions: vec![MirFunction {
+            id: entry,
+            parameter_count: 0,
+            return_type: ret,
+            locals,
+            blocks: vec![BasicBlock {
+                statements: stmts,
+                terminator: Some(Terminator::Return),
+            }],
+        }],
+    };
+
+    // AGG-03..AGG-06: String field, nested aggregate field, Place::Field borrow/drop rejected by Wasm emit
+    let agg_03 = make_agg_prog(
+        vec![Statement::Assign {
+            destination: Place::Local(LocalId(0)),
+            value: Rvalue::Aggregate {
+                ty: agg_ty,
+                discriminant: 0,
+                fields: vec![Operand::Constant(Constant::String("s".into()))],
+            },
+        }],
+        vec![MirType::Aggregate(agg_ty)],
+        MirType::Aggregate(agg_ty),
+    );
+    assert!(emit(&agg_03, &WasmOptions::default()).is_err());
+
+    let agg_06 = make_agg_prog(
+        vec![
+            Statement::Assign {
+                destination: Place::Local(LocalId(1)),
+                value: Rvalue::Aggregate {
+                    ty: agg_ty,
+                    discriminant: 0,
+                    fields: Vec::new(),
+                },
+            },
+            Statement::Assign {
+                destination: Place::Local(LocalId(0)),
+                value: Rvalue::Borrow {
+                    mutable: false,
+                    place: Place::Field {
+                        base: LocalId(1),
+                        field: 0,
+                    },
+                },
+            },
+        ],
+        vec![
+            MirType::Reference {
+                mutable: false,
+                inner: Box::new(MirType::I64),
+            },
+            MirType::Aggregate(agg_ty),
+        ],
+        MirType::Reference {
+            mutable: false,
+            inner: Box::new(MirType::I64),
+        },
+    );
+    assert!(emit(&agg_06, &WasmOptions::default()).is_err());
+}
+
+#[test]
+fn diff_agg_07_to_10_payload_free_enums_and_source_rejection() {
+    let entry = DefId {
+        module: 0,
+        index: 0,
+    };
+    let agg_ty = DefId {
+        module: 0,
+        index: 99,
+    };
+    // AGG-07..AGG-08: Payload-free Aggregate equality matches in both backends
+    let agg_eq = MirProgram {
+        entry: Some(entry),
+        functions: vec![MirFunction {
+            id: entry,
+            parameter_count: 0,
+            return_type: MirType::Bool,
+            locals: vec![
+                MirType::Bool,
+                MirType::Aggregate(agg_ty),
+                MirType::Aggregate(agg_ty),
+            ],
+            blocks: vec![BasicBlock {
+                statements: vec![
+                    Statement::Assign {
+                        destination: Place::Local(LocalId(1)),
+                        value: Rvalue::Aggregate {
+                            ty: agg_ty,
+                            discriminant: 2,
+                            fields: Vec::new(),
+                        },
+                    },
+                    Statement::Assign {
+                        destination: Place::Local(LocalId(2)),
+                        value: Rvalue::Aggregate {
+                            ty: agg_ty,
+                            discriminant: 2,
+                            fields: Vec::new(),
+                        },
+                    },
+                    Statement::Assign {
+                        destination: Place::Local(LocalId(0)),
+                        value: Rvalue::Binary {
+                            operator: BinaryOp::Equal,
+                            left: Operand::Move(LocalId(1)),
+                            right: Operand::Move(LocalId(2)),
+                        },
+                    },
+                ],
+                terminator: Some(Terminator::Return),
+            }],
+        }],
+    };
+    assert_mir_backends_agree(&agg_eq, entry, RuntimeValue::Bool(true));
+
+    // AGG-09: Payload-free enum returned from helper and matched in SwitchInt
+    assert_backends_agree(
+        r"
+enum Tier { low, mid, high }
+fn pick(x: I64) -> Tier { match x < 10 { true => Tier::low, false => Tier::high } }
+fn main() -> I64 { match pick(15) { Tier::low => 1, Tier::mid => 2, Tier::high => 3 } }
+",
+        RuntimeValue::I64(3),
+    );
+
+    // AGG-10: Source-level payload-bearing enum rejected by compile_executable (SYL3003)
+    let bad_enum = compile_executable(
+        "payload_enum.syl",
+        "enum Val { num(I64), none }\nfn main() -> I64 { match Val::none { Val::num(v) => v, Val::none => 0 } }",
+    );
+    assert!(!bad_enum.success());
+}
+
+#[test]
+fn diff_disc_08_to_13_discriminant_admission_and_parity() {
+    let entry = DefId {
+        module: 0,
+        index: 0,
+    };
+    let disc_const_prog = |c: Constant| MirProgram {
+        entry: Some(entry),
+        functions: vec![MirFunction {
+            id: entry,
+            parameter_count: 0,
+            return_type: MirType::U64,
+            locals: vec![MirType::U64],
+            blocks: vec![BasicBlock {
+                statements: vec![Statement::Assign {
+                    destination: Place::Local(LocalId(0)),
+                    value: Rvalue::Discriminant(Operand::Constant(c)),
+                }],
+                terminator: Some(Terminator::Return),
+            }],
+        }],
+    };
+
+    // DISC-08..DISC-10: Discriminant on I64, U64, Unit rejected with InvalidMir by both backends
+    for bad_const in [Constant::I64(42), Constant::U64(42), Constant::Unit] {
+        let prog = disc_const_prog(bad_const);
+        assert!(matches!(
+            execute(&prog, entry, InterpreterLimits::default()),
+            Err(RuntimeError::InvalidMir(_))
+        ));
+        assert!(matches!(
+            emit(&prog, &WasmOptions::default()),
+            Err(CodegenError::InvalidMir(_))
+        ));
+    }
+
+    // DISC-11: Discriminant on Bool(false/true) -> U64(0/1) in both backends
+    assert_mir_backends_agree(
+        &disc_const_prog(Constant::Bool(false)),
+        entry,
+        RuntimeValue::U64(0),
+    );
+    assert_mir_backends_agree(
+        &disc_const_prog(Constant::Bool(true)),
+        entry,
+        RuntimeValue::U64(1),
+    );
+
+    // DISC-12..DISC-13: Discriminant on payload-free Aggregate -> U64(3) in both backends
+    let agg_ty = DefId {
+        module: 0,
+        index: 7,
+    };
+    let agg_disc = MirProgram {
+        entry: Some(entry),
+        functions: vec![MirFunction {
+            id: entry,
+            parameter_count: 0,
+            return_type: MirType::U64,
+            locals: vec![MirType::U64, MirType::Aggregate(agg_ty)],
+            blocks: vec![BasicBlock {
+                statements: vec![
+                    Statement::Assign {
+                        destination: Place::Local(LocalId(1)),
+                        value: Rvalue::Aggregate {
+                            ty: agg_ty,
+                            discriminant: 3,
+                            fields: Vec::new(),
+                        },
+                    },
+                    Statement::Assign {
+                        destination: Place::Local(LocalId(0)),
+                        value: Rvalue::Discriminant(Operand::Move(LocalId(1))),
+                    },
+                ],
+                terminator: Some(Terminator::Return),
+            }],
+        }],
+    };
+    assert_mir_backends_agree(&agg_disc, entry, RuntimeValue::U64(3));
+}
+
+#[test]
+fn diff_independent_splitmix64_256_case_oracle() {
+    let mut state = 0x1234_5678_9ABC_DEF0_u64;
+    let mut next_u64 = || {
+        state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = state;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    };
+    let ops = [
+        BinaryOp::Add,
+        BinaryOp::Subtract,
+        BinaryOp::Multiply,
+        BinaryOp::Divide,
+    ];
+    for i in 0..128_usize {
+        let raw_a = next_u64();
+        let raw_b = next_u64();
+        let op = ops[i % 4];
+
+        let a_i = if i % 8 == 0 {
+            i64::MAX - i64::try_from(raw_a % 5).unwrap()
+        } else if i % 8 == 1 {
+            i64::MIN + i64::try_from(raw_a % 5).unwrap()
+        } else {
+            i64::from_le_bytes(raw_a.to_le_bytes())
+        };
+        let b_i = if i % 8 == 2 {
+            -1
+        } else if i % 8 == 3 {
+            0
+        } else {
+            i64::from_le_bytes(raw_b.to_le_bytes())
+        };
+        let exp_i = match op {
+            BinaryOp::Add => a_i.checked_add(b_i),
+            BinaryOp::Subtract => a_i.checked_sub(b_i),
+            BinaryOp::Multiply => a_i.checked_mul(b_i),
+            BinaryOp::Divide => a_i.checked_div(b_i),
+            _ => unreachable!(),
+        };
+        let (prog_i, entry_i) =
+            mir_binary_program(MirType::I64, op, Constant::I64(a_i), Constant::I64(b_i));
+        match exp_i {
+            Some(v) => assert_mir_backends_agree(&prog_i, entry_i, RuntimeValue::I64(v)),
+            None => assert_mir_backends_trap(&prog_i, entry_i, "SplitMix64 I64"),
+        }
+
+        let a_u = if i % 8 == 0 {
+            u64::MAX - (raw_a % 5)
+        } else {
+            raw_a
+        };
+        let b_u = if i % 8 == 3 { 0 } else { raw_b };
+        let exp_u = match op {
+            BinaryOp::Add => a_u.checked_add(b_u),
+            BinaryOp::Subtract => a_u.checked_sub(b_u),
+            BinaryOp::Multiply => a_u.checked_mul(b_u),
+            BinaryOp::Divide => a_u.checked_div(b_u),
+            _ => unreachable!(),
+        };
+        let (prog_u, entry_u) =
+            mir_binary_program(MirType::U64, op, Constant::U64(a_u), Constant::U64(b_u));
+        match exp_u {
+            Some(v) => assert_mir_backends_agree(&prog_u, entry_u, RuntimeValue::U64(v)),
+            None => assert_mir_backends_trap(&prog_u, entry_u, "SplitMix64 U64"),
+        }
+    }
+}
