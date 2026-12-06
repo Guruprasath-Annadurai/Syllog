@@ -33,8 +33,10 @@ CHALLENGE_DISCRIMINANT_ON_I64: verify=true interp=Err(Trap { message: "discrimin
 - `workspace (ubuntu-latest)` (`146040353014`): `success`
 - `workspace (macos-latest)` (`146040353022`): `success`
 
-## 4. Independent `iq02_challenge` Output on `337a2431275a18f20e4234aacd93ddd000ae5952`
+## 4. Independent `iq02_challenge` Output (`--locked`, `337a2431275a18f20e4234aacd93ddd000ae5952`)
 
 ```text
+cargo run --locked --manifest-path docs/engineering/iq02_challenge/Cargo.toml
 IQ02_CHALLENGE_ALL_PASS ref_interp=Reference(I64(42)) ref_wasm=42
+CHALLENGE_EXIT=0
 ```

@@ -15,7 +15,7 @@
 | `AGG-03` | Different discriminants with payloads: Wasm explicit reject | Not covered separately in impl | `iq02_challenge` `agg03` (`UnsupportedOperation`) | `PASS` |
 | `AGG-04` | Payload-free enum equality (identical discriminants) -> `true` in both | `AGG-07`–`AGG-08` | `iq02_challenge` `agg04` (`1`) | `PASS` |
 | `AGG-05` | Payload-free enum equality (different discriminants) -> `false` in both | `diff_unit_and_enum_equality_and_unit_return` | `iq02_challenge` `agg05` (`0`) | `PASS` |
-| `AGG-06` | Nested aggregate payloads explicitly rejected | `AGG-04` | `differential_conformance.rs` `agg_04` | `PASS` |
+| `AGG-06` | Nested aggregate payloads explicitly rejected | `AGG-04` | `iq02_challenge` `agg06` + `differential_conformance.rs` `agg_04` | `PASS` |
 | `AGG-07` | Payload-bearing aggregates through calls/returns/assigns rejected | Assign only (`AGG-01`) | `iq02_challenge` `agg07` (`Call`+`Return`) | `PASS` |
 | `AGG-08` | Source-level payload-bearing enum & struct rejected (`SYL3003`) | `AGG-10` (enum only) | `iq02_challenge` `bad_struct` (`SYL3003`) | `PASS` |
 | `AGG-09` | Supported interpreter aggregate functionality unchanged | `AGG-02` | `iq02_challenge` `agg01`–`agg03`, `agg07` | `PASS` |
@@ -33,8 +33,8 @@
 | `DISC-06` | `Bool(false)` produces `0` | `differential_conformance.rs` `DISC-11` (`U64(0)`) | `PASS` |
 | `DISC-07` | `Bool(true)` produces `1` | `differential_conformance.rs` `DISC-11` (`U64(1)`) | `PASS` |
 | `DISC-08` | Valid payload-free aggregate discriminant | `differential_conformance.rs` `DISC-12` (`U64(3)`) | `PASS` |
-| `DISC-09` | Reject undefined, moved, or corrupted locals | `iq02_challenge` `disc09` (`UseBeforeDefinition`) + `verification.rs` | `PASS` |
-| `DISC-10` | Reject incorrect result types | `verification.rs` `DISC-06`–`DISC-07` (`TypeMismatch`) | `PASS` |
+| `DISC-09` | Reject undefined, moved, or corrupted locals | `iq02_challenge` `disc09_undef` (`UseBeforeDefinition`), `disc09_moved` (`UseAfterMove`), `disc09_oob` (`InvalidLocal`) + `verification.rs` | `PASS` |
+| `DISC-10` | Reject incorrect result types | `iq02_challenge` `disc10` (`TypeMismatch`) + `verification.rs` `DISC-06`–`DISC-07` | `PASS` |
 | `DISC-11` | Interpreter rejects invalid MIR (`InvalidMir`) | `differential_conformance.rs` `DISC-08`–`DISC-10` + `iq02_challenge` | `PASS` |
 | `DISC-12` | Wasm codegen rejects invalid MIR (`InvalidMir`) | `differential_conformance.rs` `DISC-08`–`DISC-10` + `iq02_challenge` | `PASS` |
 | `DISC-13` | Preserve Boolean and enum `match` (`SwitchInt`) behavior | `differential_conformance.rs` `DISC-13` (`I64(77)`) | `PASS` |

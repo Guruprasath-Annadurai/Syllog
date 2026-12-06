@@ -3,6 +3,8 @@ name = "syllog-iq02-challenge"
 version = "0.1.0"
 edition = "2024"
 
+[workspace]
+
 [dependencies]
 syllog-ir = { path = "../../../crates/syllog-ir" }
 syllog-interpreter = { path = "../../../crates/syllog-interpreter" }
