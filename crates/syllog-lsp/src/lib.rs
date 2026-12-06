@@ -219,6 +219,7 @@ impl LanguageServer {
         let Ok(compilation) = compile_path_with_overrides(path, &self.documents) else {
             return Ok(());
         };
+        let canonical_doc = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
         let mut by_file: BTreeMap<PathBuf, Vec<Value>> = BTreeMap::new();
         by_file.insert(path.to_path_buf(), Vec::new());
 
@@ -228,10 +229,16 @@ impl LanguageServer {
                 path.to_path_buf()
             } else {
                 let candidate = PathBuf::from(&diag.file);
-                if candidate.is_absolute() {
+                let resolved = if candidate.is_absolute() {
                     candidate
                 } else {
                     compilation.root.join(&diag.file)
+                };
+                let resolved_canon = resolved.canonicalize().unwrap_or_else(|_| resolved.clone());
+                if resolved_canon == canonical_doc {
+                    path.to_path_buf()
+                } else {
+                    resolved
                 }
             };
             let source = self
