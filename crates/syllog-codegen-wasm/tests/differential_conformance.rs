@@ -8,8 +8,8 @@ use syllog_compiler::{
 };
 use syllog_interpreter::{InterpreterLimits, RuntimeError, RuntimeValue, execute};
 use syllog_ir::{
-    BasicBlock, BinaryOp, Constant, DefId, LocalId, MirFunction, MirProgram, MirType, Operand,
-    Place, Rvalue, Statement, Terminator,
+    BasicBlock, BinaryOp, BlockId, Constant, DefId, LocalId, MirFunction, MirProgram, MirType,
+    Operand, Place, Rvalue, Statement, Terminator,
 };
 use syllog_parser::parse_syl;
 use syllog_runtime::{Sandbox, SandboxError, SandboxPolicy};
@@ -848,6 +848,87 @@ fn diff_agg_03_to_06_payload_fields_and_place_field_rejected() {
     );
     assert!(emit(&agg_03, &WasmOptions::default()).is_err());
 
+    // AGG-04: Nested Aggregate field rejected by Wasm emit
+    let agg_04 = make_agg_prog(
+        vec![
+            Statement::Assign {
+                destination: Place::Local(LocalId(1)),
+                value: Rvalue::Aggregate {
+                    ty: agg_ty,
+                    discriminant: 1,
+                    fields: Vec::new(),
+                },
+            },
+            Statement::Assign {
+                destination: Place::Local(LocalId(0)),
+                value: Rvalue::Aggregate {
+                    ty: agg_ty,
+                    discriminant: 0,
+                    fields: vec![Operand::Move(LocalId(1))],
+                },
+            },
+        ],
+        vec![MirType::Aggregate(agg_ty), MirType::Aggregate(agg_ty)],
+        MirType::Aggregate(agg_ty),
+    );
+    assert!(matches!(
+        emit(&agg_04, &WasmOptions::default()),
+        Err(CodegenError::UnsupportedOperation(_))
+    ));
+}
+
+#[test]
+fn diff_agg_05_to_06_place_field_rejected_by_wasm() {
+    let entry = DefId {
+        module: 0,
+        index: 0,
+    };
+    let agg_ty = DefId {
+        module: 0,
+        index: 99,
+    };
+    let make_agg_prog = |stmts: Vec<Statement>, locals: Vec<MirType>, ret: MirType| MirProgram {
+        entry: Some(entry),
+        functions: vec![MirFunction {
+            id: entry,
+            parameter_count: 0,
+            return_type: ret,
+            locals,
+            blocks: vec![BasicBlock {
+                statements: stmts,
+                terminator: Some(Terminator::Return),
+            }],
+        }],
+    };
+
+    // AGG-05: Place::Field in Statement::Drop rejected by Wasm emit
+    let agg_05 = make_agg_prog(
+        vec![
+            Statement::Assign {
+                destination: Place::Local(LocalId(1)),
+                value: Rvalue::Aggregate {
+                    ty: agg_ty,
+                    discriminant: 0,
+                    fields: Vec::new(),
+                },
+            },
+            Statement::Drop(Place::Field {
+                base: LocalId(1),
+                field: 0,
+            }),
+            Statement::Assign {
+                destination: Place::Local(LocalId(0)),
+                value: Rvalue::Use(Operand::Constant(Constant::Unit)),
+            },
+        ],
+        vec![MirType::Unit, MirType::Aggregate(agg_ty)],
+        MirType::Unit,
+    );
+    assert!(matches!(
+        emit(&agg_05, &WasmOptions::default()),
+        Err(CodegenError::UnsupportedOperation(_))
+    ));
+
     let agg_06 = make_agg_prog(
         vec![
             Statement::Assign {
@@ -1004,8 +1085,16 @@ fn diff_disc_08_to_13_discriminant_admission_and_parity() {
         entry,
         RuntimeValue::U64(1),
     );
+}
 
-    // DISC-12..DISC-13: Discriminant on payload-free Aggregate -> U64(3) in both backends
+#[test]
+fn diff_disc_12_to_13_aggregate_discriminant_and_switch_parity() {
+    let entry = DefId {
+        module: 0,
+        index: 0,
+    };
+
+    // DISC-12: Discriminant on payload-free Aggregate -> U64(3) in both backends
     let agg_ty = DefId {
         module: 0,
         index: 7,
@@ -1037,6 +1126,55 @@ fn diff_disc_08_to_13_discriminant_admission_and_parity() {
         }],
     };
     assert_mir_backends_agree(&agg_disc, entry, RuntimeValue::U64(3));
+
+    // DISC-13: Discriminant(Aggregate) feeding Terminator::SwitchInt dispatches identically
+    let disc_switch = MirProgram {
+        entry: Some(entry),
+        functions: vec![MirFunction {
+            id: entry,
+            parameter_count: 0,
+            return_type: MirType::I64,
+            locals: vec![MirType::I64, MirType::Aggregate(agg_ty), MirType::U64],
+            blocks: vec![
+                BasicBlock {
+                    statements: vec![
+                        Statement::Assign {
+                            destination: Place::Local(LocalId(1)),
+                            value: Rvalue::Aggregate {
+                                ty: agg_ty,
+                                discriminant: 2,
+                                fields: Vec::new(),
+                            },
+                        },
+                        Statement::Assign {
+                            destination: Place::Local(LocalId(2)),
+                            value: Rvalue::Discriminant(Operand::Move(LocalId(1))),
+                        },
+                    ],
+                    terminator: Some(Terminator::SwitchInt {
+                        value: Operand::Copy(LocalId(2)),
+                        targets: vec![(0, BlockId(1)), (2, BlockId(2))],
+                        otherwise: BlockId(1),
+                    }),
+                },
+                BasicBlock {
+                    statements: vec![Statement::Assign {
+                        destination: Place::Local(LocalId(0)),
+                        value: Rvalue::Use(Operand::Constant(Constant::I64(-1))),
+                    }],
+                    terminator: Some(Terminator::Return),
+                },
+                BasicBlock {
+                    statements: vec![Statement::Assign {
+                        destination: Place::Local(LocalId(0)),
+                        value: Rvalue::Use(Operand::Constant(Constant::I64(77))),
+                    }],
+                    terminator: Some(Terminator::Return),
+                },
+            ],
+        }],
+    };
+    assert_mir_backends_agree(&disc_switch, entry, RuntimeValue::I64(77));
 }
 
 #[test]
