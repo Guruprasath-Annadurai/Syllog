@@ -31,6 +31,7 @@ syllog-provider-openai = { path = "../syllog-provider-openai", version = "0.1.0"
 syllog-registry-client = { path = "../syllog-registry-client", version = "0.1.0" }
 syllog-runtime = { path = "../syllog-runtime", version = "0.1.0" }
 syllog-semantic = { path = "../syllog-semantic", version = "0.1.0" }
+syllog-workspace = { path = "../syllog-workspace", version = "0.1.0" }
 tempfile.workspace = true
 tokio.workspace = true
 tracing.workspace = true

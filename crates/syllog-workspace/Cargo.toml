@@ -1,0 +1,27 @@
+[package]
+name = "syllog-workspace"
+description = "Canonical package-aware compilation authority for Syllog CLI, dev server, and LSP"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+semver.workspace = true
+serde.workspace = true
+sha2.workspace = true
+syllog-compiler = { path = "../syllog-compiler", version = "0.1.0" }
+syllog-ir = { path = "../syllog-ir", version = "0.1.0" }
+syllog-package = { path = "../syllog-package", version = "0.1.0" }
+syllog-parser = { path = "../syllog-parser", version = "0.1.0" }
+syllog-project = { path = "../syllog-project", version = "0.1.0" }
+syllog-registry-client = { path = "../syllog-registry-client", version = "0.1.0" }
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

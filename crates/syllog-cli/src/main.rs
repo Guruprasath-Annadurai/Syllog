@@ -4,10 +4,9 @@ mod commands;
 
 use anyhow::{Context, bail};
 use std::env;
-use std::fs;
 use std::path::Path;
 use std::process::ExitCode;
-use syllog_compiler::{EditorReport, compile_executable, render_human};
+use syllog_workspace::compile_path;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum DiagnosticFormat {
@@ -277,25 +276,25 @@ fn execute_new(args: &mut impl Iterator<Item = String>) -> anyhow::Result<ExitCo
 }
 
 fn check_file(path: &Path, format: DiagnosticFormat) -> anyhow::Result<ExitCode> {
-    let source =
-        fs::read_to_string(path).with_context(|| format!("could not read {}", path.display()))?;
-    let compilation = compile_executable(path.display().to_string(), &source);
+    let compilation = compile_path(path)?;
 
     match format {
         DiagnosticFormat::Human => {
-            if !compilation.diagnostics.is_empty() {
-                eprint!("{}", render_human(&source, &compilation.diagnostics));
+            let rendered = compilation.render_human_diagnostics();
+            if !rendered.is_empty() {
+                eprint!("{rendered}");
             }
             if compilation.success() {
-                let declaration_count = compilation.ast.as_ref().map_or(0, |ast| ast.items.len());
+                let file_count = compilation.source_texts.len();
                 println!(
-                    "checked {} ({declaration_count} declarations; parse → validate → resolve → type-check → ownership → effect-check → HIR → async frames → MIR → verify)",
-                    path.display()
+                    "checked {} ({file_count} source file{}; parse → validate → resolve → type-check → ownership → effect-check → HIR → async frames → MIR → verify)",
+                    path.display(),
+                    if file_count == 1 { "" } else { "s" }
                 );
             }
         }
         DiagnosticFormat::Json => {
-            let report = EditorReport::from(&compilation);
+            let report = compilation.editor_report();
             println!(
                 "{}",
                 serde_json::to_string(&report).context("could not serialize JSON diagnostics")?

@@ -1631,6 +1631,7 @@ dependencies = [
  "syllog-registry-client",
  "syllog-runtime",
  "syllog-semantic",
+ "syllog-workspace",
  "tempfile",
  "tokio",
  "toml_edit",
@@ -1678,6 +1679,7 @@ dependencies = [
  "sha2 0.10.9",
  "syllog-compiler",
  "syllog-project",
+ "syllog-workspace",
  "tempfile",
  "thiserror",
  "tokio",
@@ -1851,6 +1853,23 @@ dependencies = [
  "syllog-parser",
  "syllog-project",
  "syllog-runtime",
+ "tempfile",
+]
+
+[[package]]
+name = "syllog-workspace"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "semver",
+ "serde",
+ "sha2 0.10.9",
+ "syllog-compiler",
+ "syllog-ir",
+ "syllog-package",
+ "syllog-parser",
+ "syllog-project",
+ "syllog-registry-client",
  "tempfile",
 ]
 

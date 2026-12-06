@@ -18,6 +18,7 @@ members = [
     "crates/syllog-runtime",
     "crates/syllog-semantic",
     "crates/syllog-spec-tests",
+    "crates/syllog-workspace",
     "tests/provider-contract",
 ]
 

@@ -1,14 +1,17 @@
-//! Incremental Syllog project development service.
+//! Incremental, package-aware Syllog project development service.
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use syllog_compiler::{EditorReport, compile};
+use syllog_compiler::{
+    CompilationPhase, EditorDiagnostic, EditorPosition, EditorRange, EditorReport,
+};
 use syllog_project::{Project, Target};
+use syllog_workspace::{compile_project_target, target_fingerprint};
 use thiserror::Error;
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
@@ -22,7 +25,7 @@ pub struct BuildId(pub u64);
 pub struct ArtifactId {
     /// Target whose output became ready.
     pub target: String,
-    /// Lowercase SHA-256 digest of the compiled source input.
+    /// Lowercase SHA-256 digest of the compiled target, sources, manifest, and lockfile.
     pub digest: String,
 }
 
@@ -36,7 +39,7 @@ pub enum DevEvent {
     Diagnostics(EditorReport),
     /// A successful build is ready.
     Ready(ArtifactId),
-    /// The managed runtime accepted the new successful build.
+    /// Emitted only when an attached managed runtime actually restarts.
     RuntimeRestarted,
 }
 
@@ -117,7 +120,7 @@ impl DevHandle {
     }
 }
 
-/// Starts a debounced, target-incremental project development loop.
+/// Starts a debounced, package-aware, target-incremental project development loop.
 ///
 /// # Errors
 ///
@@ -130,9 +133,8 @@ pub async fn serve(project: Project, options: DevOptions) -> Result<DevHandle, D
     let (shutdown_sender, shutdown) = oneshot::channel();
     let stats = Arc::new(Mutex::new(DevStats::default()));
     let task_stats = Arc::clone(&stats);
-    let targets = project.manifest.targets;
     let task = tokio::spawn(async move {
-        run_loop(targets, options, event_sender, shutdown, task_stats).await;
+        run_loop(project, options, event_sender, shutdown, task_stats).await;
     });
     tokio::task::yield_now().await;
     Ok(DevHandle {
@@ -144,32 +146,47 @@ pub async fn serve(project: Project, options: DevOptions) -> Result<DevHandle, D
 }
 
 async fn run_loop(
-    targets: Vec<Target>,
+    mut project: Project,
     options: DevOptions,
     sender: mpsc::Sender<DevEvent>,
     mut shutdown: oneshot::Receiver<()>,
     stats: Arc<Mutex<DevStats>>,
 ) {
+    let project_root = project.root.clone();
     let mut interval = tokio::time::interval(options.poll_interval);
-    let mut observed = BTreeMap::<PathBuf, Option<[u8; 32]>>::new();
-    let mut pending = BTreeMap::<PathBuf, Instant>::new();
+    let mut manifest_fp = file_fingerprint(&project_root.join("Syllog.toml"));
+    let mut observed = BTreeMap::<String, Option<[u8; 32]>>::new();
+    let mut pending = BTreeMap::<String, Instant>::new();
     let mut next_build = 1_u64;
+
     loop {
         tokio::select! {
             _ = &mut shutdown => break,
             _ = interval.tick() => {
-                observe_changes(&targets, &mut observed, &mut pending);
+                let current_manifest = file_fingerprint(&project_root.join("Syllog.toml"));
+                if current_manifest != manifest_fp {
+                    manifest_fp = current_manifest;
+                    if let Ok(reloaded) = syllog_project::discover(&project_root) {
+                        project = reloaded;
+                    }
+                }
+                observe_changes(&project, &mut observed, &mut pending);
                 let ready = pending
                     .iter()
                     .filter(|(_, changed)| changed.elapsed() >= options.debounce)
-                    .map(|(path, _)| path.clone())
+                    .map(|(name, _)| name.clone())
                     .collect::<Vec<_>>();
-                for path in ready {
-                    pending.remove(&path);
-                    let Some(target) = targets.iter().find(|target| target.path == path) else {
+                for name in ready {
+                    pending.remove(&name);
+                    let Some(target) = project
+                        .manifest
+                        .targets
+                        .iter()
+                        .find(|target| target.name == name)
+                    else {
                         continue;
                     };
-                    if !build_target(target, BuildId(next_build), &sender, &stats).await {
+                    if !build_target(&project, target, BuildId(next_build), &sender, &stats).await {
                         return;
                     }
                     next_build = next_build.saturating_add(1);
@@ -180,20 +197,21 @@ async fn run_loop(
 }
 
 fn observe_changes(
-    targets: &[Target],
-    observed: &mut BTreeMap<PathBuf, Option<[u8; 32]>>,
-    pending: &mut BTreeMap<PathBuf, Instant>,
+    project: &Project,
+    observed: &mut BTreeMap<String, Option<[u8; 32]>>,
+    pending: &mut BTreeMap<String, Instant>,
 ) {
-    for target in targets {
-        let fingerprint = source_fingerprint(&target.path);
-        if observed.get(&target.path) != Some(&fingerprint) {
-            observed.insert(target.path.clone(), fingerprint);
-            pending.insert(target.path.clone(), Instant::now());
+    for target in &project.manifest.targets {
+        let fingerprint = target_fingerprint(project, target).ok();
+        if observed.get(&target.name) != Some(&fingerprint) {
+            observed.insert(target.name.clone(), fingerprint);
+            pending.insert(target.name.clone(), Instant::now());
         }
     }
 }
 
 async fn build_target(
+    project: &Project,
     target: &Target,
     build_id: BuildId,
     sender: &mpsc::Sender<DevEvent>,
@@ -209,31 +227,57 @@ async fn build_target(
     if sender.send(DevEvent::Building(build_id)).await.is_err() {
         return false;
     }
-    let source = std::fs::read_to_string(&target.path).unwrap_or_default();
-    let compilation = compile(target.path.display().to_string(), &source);
-    let succeeded = compilation.success();
-    if sender
-        .send(DevEvent::Diagnostics(EditorReport::from(&compilation)))
-        .await
-        .is_err()
-    {
-        return false;
-    }
-    if succeeded {
-        let artifact = ArtifactId {
-            target: target.name.clone(),
-            digest: format!("{:x}", Sha256::digest(source.as_bytes())),
-        };
-        if sender.send(DevEvent::Ready(artifact)).await.is_err()
-            || sender.send(DevEvent::RuntimeRestarted).await.is_err()
-        {
-            return false;
+    match compile_project_target(project, target) {
+        Ok(compilation) => {
+            let succeeded = compilation.success();
+            let report = compilation.editor_report();
+            if sender.send(DevEvent::Diagnostics(report)).await.is_err() {
+                return false;
+            }
+            if succeeded {
+                let artifact = ArtifactId {
+                    target: target.name.clone(),
+                    digest: compilation.artifact_digest,
+                };
+                if sender.send(DevEvent::Ready(artifact)).await.is_err() {
+                    return false;
+                }
+            }
+        }
+        Err(error) => {
+            let report = EditorReport {
+                schema_version: 1,
+                success: false,
+                completed_phases: vec![CompilationPhase::Parse],
+                diagnostics: vec![EditorDiagnostic {
+                    code: "SYL9003".into(),
+                    severity: "error".into(),
+                    message: error.to_string(),
+                    file: target.path.display().to_string(),
+                    phase: CompilationPhase::Parse,
+                    range: EditorRange {
+                        start: EditorPosition {
+                            line: 0,
+                            column: 0,
+                            byte: 0,
+                        },
+                        end: EditorPosition {
+                            line: 0,
+                            column: 0,
+                            byte: 0,
+                        },
+                    },
+                }],
+            };
+            if sender.send(DevEvent::Diagnostics(report)).await.is_err() {
+                return false;
+            }
         }
     }
     true
 }
 
-fn source_fingerprint(path: &Path) -> Option<[u8; 32]> {
+fn file_fingerprint(path: &PathBuf) -> Option<[u8; 32]> {
     std::fs::read(path)
         .ok()
         .map(|bytes| Sha256::digest(bytes).into())
