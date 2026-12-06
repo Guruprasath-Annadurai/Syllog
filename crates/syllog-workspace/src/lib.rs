@@ -795,10 +795,15 @@ fn read_source_with_override(
     if let Some(content) = overrides.get(path) {
         return Ok(content.clone());
     }
-    if let Ok(canonical) = path.canonicalize()
-        && let Some(content) = overrides.get(&canonical)
-    {
-        return Ok(content.clone());
+    if let Ok(canonical) = path.canonicalize() {
+        if let Some(content) = overrides.get(&canonical) {
+            return Ok(content.clone());
+        }
+        for (key, content) in overrides {
+            if key.canonicalize().ok().as_ref() == Some(&canonical) {
+                return Ok(content.clone());
+            }
+        }
     }
     fs::read_to_string(path).with_context(|| format!("could not read {}", path.display()))
 }
