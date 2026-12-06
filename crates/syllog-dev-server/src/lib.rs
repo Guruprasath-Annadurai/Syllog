@@ -196,16 +196,22 @@ async fn run_loop(
     }
 }
 
+const MAX_WATCHED_TARGETS: usize = 256;
+
 fn observe_changes(
     project: &Project,
     observed: &mut BTreeMap<String, Option<[u8; 32]>>,
     pending: &mut BTreeMap<String, Instant>,
 ) {
-    for target in &project.manifest.targets {
+    for target in project.manifest.targets.iter().take(MAX_WATCHED_TARGETS) {
         let fingerprint = target_fingerprint(project, target).ok();
         if observed.get(&target.name) != Some(&fingerprint) {
-            observed.insert(target.name.clone(), fingerprint);
-            pending.insert(target.name.clone(), Instant::now());
+            if observed.len() < MAX_WATCHED_TARGETS || observed.contains_key(&target.name) {
+                observed.insert(target.name.clone(), fingerprint);
+            }
+            if pending.len() < MAX_WATCHED_TARGETS || pending.contains_key(&target.name) {
+                pending.insert(target.name.clone(), Instant::now());
+            }
         }
     }
 }

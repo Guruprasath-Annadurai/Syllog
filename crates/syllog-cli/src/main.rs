@@ -53,9 +53,13 @@ fn execute(mut args: impl Iterator<Item = String>) -> anyhow::Result<ExitCode> {
             );
             Ok(ExitCode::SUCCESS)
         }
+        "version" | "--version" | "-V" => {
+            println!("syllog {}", env!("CARGO_PKG_VERSION"));
+            Ok(ExitCode::SUCCESS)
+        }
         other => {
             bail!(
-                "unknown command '{other}'; expected new, add, fetch, vendor, publish, check, fmt, lsp, dev, test, inspect, build, run, or schema"
+                "unknown command '{other}'; expected new, add, fetch, vendor, publish, check, fmt, lsp, dev, test, inspect, build, run, schema, or version"
             )
         }
     }

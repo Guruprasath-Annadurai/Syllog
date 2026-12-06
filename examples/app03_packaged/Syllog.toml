@@ -10,6 +10,7 @@ path = "src/main.syl"
 
 [dependencies]
 helpermath = "0.1.0"
+syllog-core = "0.1.0"
 
 [capabilities]
 profile = "none"

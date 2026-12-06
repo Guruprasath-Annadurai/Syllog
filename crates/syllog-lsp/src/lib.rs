@@ -12,6 +12,7 @@ use syllog_workspace::compile_path_with_overrides;
 const MAX_OPEN_DOCUMENTS: usize = 128;
 const MAX_DOCUMENT_BYTES: usize = 2 * 1024 * 1024;
 const MAX_MESSAGE_BYTES: usize = 8 * 1024 * 1024;
+const MAX_HEADER_BYTES: usize = 16 * 1024;
 
 #[derive(Debug, Deserialize)]
 struct RpcMessage {
@@ -49,6 +50,7 @@ struct SymbolEntry {
 #[derive(Debug, Default)]
 pub struct LanguageServer {
     documents: BTreeMap<PathBuf, String>,
+    doc_versions: BTreeMap<PathBuf, i64>,
     cancelled: BTreeSet<String>,
     shutdown_requested: bool,
 }
@@ -169,7 +171,10 @@ impl LanguageServer {
                     params.pointer("/textDocument/text").and_then(Value::as_str),
                 ) && let Some(path) = uri_to_path(uri)
                 {
-                    self.insert_document(path.clone(), text.to_owned());
+                    let version = params
+                        .pointer("/textDocument/version")
+                        .and_then(Value::as_i64);
+                    self.insert_document(path.clone(), text.to_owned(), version);
                     self.publish_diagnostics(&path, writer)?;
                 }
             }
@@ -180,8 +185,12 @@ impl LanguageServer {
                         .and_then(Value::as_str)
                     && let Some(path) = uri_to_path(uri)
                 {
-                    self.insert_document(path.clone(), text.to_owned());
-                    self.publish_diagnostics(&path, writer)?;
+                    let version = params
+                        .pointer("/textDocument/version")
+                        .and_then(Value::as_i64);
+                    if self.insert_document(path.clone(), text.to_owned(), version) {
+                        self.publish_diagnostics(&path, writer)?;
+                    }
                 }
             }
             "textDocument/didSave" => {
@@ -196,6 +205,7 @@ impl LanguageServer {
                     && let Some(path) = uri_to_path(uri)
                 {
                     self.documents.remove(&path);
+                    self.doc_versions.remove(&path);
                 }
             }
             _ => {}
@@ -203,16 +213,26 @@ impl LanguageServer {
         Ok(())
     }
 
-    fn insert_document(&mut self, path: PathBuf, text: String) {
+    fn insert_document(&mut self, path: PathBuf, text: String, version: Option<i64>) -> bool {
         if text.len() > MAX_DOCUMENT_BYTES {
-            return;
+            return false;
+        }
+        if let (Some(new_ver), Some(&prev_ver)) = (version, self.doc_versions.get(&path))
+            && new_ver < prev_ver
+        {
+            return false;
         }
         if !self.documents.contains_key(&path) && self.documents.len() >= MAX_OPEN_DOCUMENTS {
             if let Some(oldest) = self.documents.keys().next().cloned() {
                 self.documents.remove(&oldest);
+                self.doc_versions.remove(&oldest);
             }
         }
+        if let Some(v) = version {
+            self.doc_versions.insert(path.clone(), v);
+        }
         self.documents.insert(path, text);
+        true
     }
 
     fn publish_diagnostics<W: Write>(&self, path: &Path, writer: &mut W) -> anyhow::Result<()> {
@@ -600,25 +620,107 @@ fn offset_to_lsp_position(text: &str, byte_offset: usize) -> LspPosition {
 }
 
 /// Converts a `file://` URI into a filesystem [`PathBuf`].
+///
+/// Rejects non-`file://` URIs, UNC network hosts, and invalid percent-encodings.
 #[must_use]
 pub fn uri_to_path(uri: &str) -> Option<PathBuf> {
     let rest = uri.strip_prefix("file://")?;
-    Some(PathBuf::from(rest))
+    let path_part = if let Some(after_localhost) = rest.strip_prefix("localhost/") {
+        format!("/{after_localhost}")
+    } else if rest.starts_with('/') {
+        rest.to_owned()
+    } else {
+        // Allow `file://C:/...` Windows drive form, reject UNC `file://server/share/...`
+        let bytes = rest.as_bytes();
+        if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+            rest.to_owned()
+        } else {
+            return None;
+        }
+    };
+    let decoded = percent_decode(&path_part)?;
+    let dbytes = decoded.as_bytes();
+    let normalized = if dbytes.len() >= 3
+        && dbytes[0] == b'/'
+        && dbytes[1].is_ascii_alphabetic()
+        && dbytes[2] == b':'
+    {
+        &decoded[1..]
+    } else {
+        &decoded
+    };
+    Some(PathBuf::from(normalized))
 }
 
-/// Converts a filesystem [`Path`] into a `file://` URI.
+/// Converts a filesystem [`Path`] into a `file://` URI with percent-encoding.
 #[must_use]
 pub fn path_to_uri(path: &Path) -> String {
-    format!("file://{}", path.to_string_lossy().replace('\\', "/"))
+    let raw = path.to_string_lossy().replace('\\', "/");
+    let encoded = percent_encode_path(&raw);
+    if encoded.starts_with('/') {
+        format!("file://{encoded}")
+    } else {
+        format!("file:///{encoded}")
+    }
+}
+
+fn percent_decode(input: &str) -> Option<String> {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' {
+            if i + 2 >= bytes.len() {
+                return None;
+            }
+            let hi = hex_val(bytes[i + 1])?;
+            let lo = hex_val(bytes[i + 2])?;
+            out.push((hi << 4) | lo);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).ok()
+}
+
+fn hex_val(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
+    }
+}
+
+fn percent_encode_path(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for b in input.bytes() {
+        let keep =
+            b.is_ascii_alphanumeric() || matches!(b, b'/' | b'-' | b'_' | b'.' | b':' | b'~');
+        if keep {
+            out.push(b as char);
+        } else {
+            use std::fmt::Write as _;
+            let _ = write!(out, "%{b:02X}");
+        }
+    }
+    out
 }
 
 fn read_frame<R: BufRead>(reader: &mut R) -> anyhow::Result<Option<Vec<u8>>> {
     let mut content_length: Option<usize> = None;
+    let mut header_bytes = 0_usize;
     loop {
         let mut line = String::new();
         let n = reader.read_line(&mut line)?;
         if n == 0 {
             return Ok(None);
+        }
+        header_bytes = header_bytes.saturating_add(n);
+        if header_bytes > MAX_HEADER_BYTES {
+            anyhow::bail!("LSP header exceeds maximum allowed size");
         }
         let trimmed = line.trim_end_matches(['\r', '\n']);
         if trimmed.is_empty() {

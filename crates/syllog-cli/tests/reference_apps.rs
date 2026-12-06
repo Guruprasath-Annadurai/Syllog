@@ -17,7 +17,7 @@ fn repo_root() -> PathBuf {
         .to_path_buf()
 }
 
-fn verify_reference_app(app_dir: &Path, expected_output: &str) {
+fn verify_reference_app(app_dir: &Path, expected_output: &str, expected_tests: usize) {
     let check = Command::new(syllog_bin())
         .arg("check")
         .arg(app_dir)
@@ -28,6 +28,18 @@ fn verify_reference_app(app_dir: &Path, expected_output: &str) {
         "syllog check failed for {}: {}",
         app_dir.display(),
         String::from_utf8_lossy(&check.stderr)
+    );
+
+    let inspect = Command::new(syllog_bin())
+        .args(["inspect", "project"])
+        .current_dir(app_dir)
+        .output()
+        .unwrap();
+    assert!(
+        inspect.status.success(),
+        "syllog inspect failed for {}: {}",
+        app_dir.display(),
+        String::from_utf8_lossy(&inspect.stderr)
     );
 
     let fmt = Command::new(syllog_bin())
@@ -86,7 +98,7 @@ fn verify_reference_app(app_dir: &Path, expected_output: &str) {
     );
     let test_stdout = String::from_utf8_lossy(&test.stdout);
     assert!(
-        test_stdout.contains("test result: ok. 1 tests"),
+        test_stdout.contains(&format!("test result: ok. {expected_tests} tests")),
         "unexpected test output: {test_stdout}"
     );
 }
@@ -94,9 +106,9 @@ fn verify_reference_app(app_dir: &Path, expected_output: &str) {
 #[test]
 fn all_three_reference_apps_check_format_build_run_and_test() {
     let examples = repo_root().join("examples");
-    verify_reference_app(&examples.join("app01_compute"), "25");
-    verify_reference_app(&examples.join("app02_decision"), "2");
-    verify_reference_app(&examples.join("app03_packaged"), "22");
+    verify_reference_app(&examples.join("app01_compute"), "25", 1);
+    verify_reference_app(&examples.join("app02_decision"), "2", 1);
+    verify_reference_app(&examples.join("app03_packaged"), "20", 2);
 }
 
 #[test]

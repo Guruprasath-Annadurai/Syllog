@@ -34,18 +34,45 @@ struct Token {
 ///
 /// Returns [`FormatError::InvalidSyntax`] if [`syllog_parser::parse_syl`] rejects `source`.
 pub fn format_source(source: &str) -> Result<String, FormatError> {
-    if let Err(err) = syllog_parser::parse_syl(source) {
-        return Err(FormatError::InvalidSyntax(err.to_string()));
-    }
+    let orig_ast = syllog_parser::parse_syl(source)
+        .map_err(|err| FormatError::InvalidSyntax(err.to_string()))?;
     let tokens = tokenize(source);
     let formatted = emit_formatted(&tokens);
-    // Re-validate formatted output preserves parsability.
-    if let Err(err) = syllog_parser::parse_syl(&formatted) {
-        return Err(FormatError::InvalidSyntax(format!(
-            "internal formatter verification failed: {err}"
-        )));
+    let formatted_ast = syllog_parser::parse_syl(&formatted).map_err(|err| {
+        FormatError::InvalidSyntax(format!("internal formatter verification failed: {err}"))
+    })?;
+    if !normalized_ast_eq(&orig_ast, &formatted_ast) {
+        return Err(FormatError::InvalidSyntax(
+            "internal formatter verification failed: normalized AST mismatch".to_owned(),
+        ));
     }
     Ok(formatted)
+}
+
+fn normalized_ast_eq(left: &syllog_parser::Ast, right: &syllog_parser::Ast) -> bool {
+    let (Ok(mut lv), Ok(mut rv)) = (serde_json::to_value(left), serde_json::to_value(right)) else {
+        return false;
+    };
+    strip_spans(&mut lv);
+    strip_spans(&mut rv);
+    lv == rv
+}
+
+fn strip_spans(value: &mut serde_json::Value) {
+    match value {
+        serde_json::Value::Object(map) => {
+            map.remove("span");
+            for v in map.values_mut() {
+                strip_spans(v);
+            }
+        }
+        serde_json::Value::Array(arr) => {
+            for v in arr {
+                strip_spans(v);
+            }
+        }
+        _ => {}
+    }
 }
 
 #[allow(clippy::too_many_lines)]

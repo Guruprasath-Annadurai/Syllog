@@ -1,6 +1,9 @@
 const vscode = require('vscode');
 const cp = require('child_process');
 
+const MAX_BUFFER_BYTES = 8 * 1024 * 1024;
+const MAX_PENDING_REQUESTS = 256;
+
 let lspProc = null;
 let nextId = 1;
 const pending = new Map();
@@ -8,43 +11,87 @@ let buffer = Buffer.alloc(0);
 let diagCollection = null;
 
 function syllogBin() {
-  return vscode.workspace.getConfiguration('syllog').get('executablePath', 'syllog');
+  const configured = vscode.workspace.getConfiguration('syllog').get('executablePath', 'syllog');
+  if (typeof configured !== 'string' || configured.trim().length === 0 || configured.includes('\0')) {
+    return 'syllog';
+  }
+  return configured;
+}
+
+function isWorkspaceTrusted() {
+  return vscode.workspace.isTrusted !== false;
+}
+
+function rejectAllPending(reason) {
+  for (const [, entry] of pending) {
+    entry.reject(new Error(reason));
+  }
+  pending.clear();
 }
 
 function sendRpc(msg) {
-  if (!lspProc || !lspProc.stdin.writable) return;
+  if (!lspProc || !lspProc.stdin || !lspProc.stdin.writable) return;
   const body = Buffer.from(JSON.stringify(msg), 'utf8');
   const header = Buffer.from(`Content-Length: ${body.length}\r\n\r\n`, 'utf8');
   lspProc.stdin.write(Buffer.concat([header, body]));
 }
 
 function requestRpc(method, params) {
+  if (!lspProc || !lspProc.stdin || !lspProc.stdin.writable) {
+    return Promise.reject(new Error('Syllog language server is not running'));
+  }
+  if (pending.size >= MAX_PENDING_REQUESTS) {
+    return Promise.reject(new Error('Too many pending LSP requests'));
+  }
   const id = nextId++;
-  return new Promise((resolve) => {
-    pending.set(id, resolve);
+  return new Promise((resolve, reject) => {
+    pending.set(id, { resolve, reject });
     sendRpc({ jsonrpc: '2.0', id, method, params });
   });
 }
 
 function handleData(chunk) {
+  if (buffer.length + chunk.length > MAX_BUFFER_BYTES) {
+    buffer = Buffer.alloc(0);
+    rejectAllPending('LSP response exceeded maximum buffer limit');
+    if (lspProc) {
+      lspProc.kill();
+      lspProc = null;
+    }
+    return;
+  }
   buffer = Buffer.concat([buffer, chunk]);
   while (true) {
     const headerEnd = buffer.indexOf('\r\n\r\n');
     if (headerEnd === -1) break;
     const header = buffer.slice(0, headerEnd).toString('utf8');
     const match = /Content-Length:\s*(\d+)/i.exec(header);
-    if (!match) break;
+    if (!match) {
+      buffer = Buffer.alloc(0);
+      break;
+    }
     const len = Number(match[1]);
+    if (!Number.isFinite(len) || len < 0 || len > MAX_BUFFER_BYTES) {
+      buffer = Buffer.alloc(0);
+      rejectAllPending('LSP frame length exceeds limit');
+      break;
+    }
     const total = headerEnd + 4 + len;
     if (buffer.length < total) break;
-    const payload = JSON.parse(buffer.slice(headerEnd + 4, total).toString('utf8'));
+    let payload;
+    try {
+      payload = JSON.parse(buffer.slice(headerEnd + 4, total).toString('utf8'));
+    } catch {
+      buffer = buffer.slice(total);
+      continue;
+    }
     buffer = buffer.slice(total);
 
     if (payload.id !== undefined && pending.has(payload.id)) {
-      const resolve = pending.get(payload.id);
+      const entry = pending.get(payload.id);
       pending.delete(payload.id);
-      resolve(payload.result);
-    } else if (payload.method === 'textDocument/publishDiagnostics' && diagCollection) {
+      entry.resolve(payload.result);
+    } else if (payload.method === 'textDocument/publishDiagnostics' && diagCollection && payload.params) {
       const uri = vscode.Uri.parse(payload.params.uri);
       const diags = (payload.params.diagnostics || []).map((d) => {
         const range = new vscode.Range(
@@ -63,15 +110,67 @@ function handleData(chunk) {
   }
 }
 
+function startLsp() {
+  if (!isWorkspaceTrusted() || lspProc) return;
+  const bin = syllogBin();
+  const proc = cp.spawn(bin, ['lsp'], {
+    stdio: ['pipe', 'pipe', 'pipe'],
+    shell: false,
+  });
+  lspProc = proc;
+  proc.on('error', (err) => {
+    if (lspProc === proc) lspProc = null;
+    rejectAllPending(`Syllog LSP failed to start: ${err.message}`);
+    if (vscode.window && typeof vscode.window.showErrorMessage === 'function') {
+      vscode.window.showErrorMessage(`Syllog LSP failed to start (${bin}): ${err.message}`);
+    }
+  });
+  proc.on('exit', (code, signal) => {
+    if (lspProc === proc) lspProc = null;
+    rejectAllPending(`Syllog LSP exited (code=${code}, signal=${signal})`);
+  });
+  if (proc.stdout) {
+    proc.stdout.on('data', handleData);
+  }
+  requestRpc('initialize', { capabilities: {} })
+    .then(() => {
+      sendRpc({ jsonrpc: '2.0', method: 'initialized', params: {} });
+    })
+    .catch(() => {});
+}
+
+function runCliTask(args) {
+  if (!isWorkspaceTrusted()) {
+    if (vscode.window && typeof vscode.window.showWarningMessage === 'function') {
+      vscode.window.showWarningMessage('Syllog CLI execution is disabled in untrusted workspaces.');
+    }
+    return null;
+  }
+  const bin = syllogBin();
+  const exec = new vscode.ProcessExecution(bin, args);
+  const task = new vscode.Task(
+    { type: 'syllog' },
+    vscode.TaskScope.Workspace,
+    `syllog ${args[0] || ''}`.trim(),
+    'syllog',
+    exec
+  );
+  return vscode.tasks.executeTask(task);
+}
+
 function activate(context) {
   diagCollection = vscode.languages.createDiagnosticCollection('syllog');
   context.subscriptions.push(diagCollection);
 
-  lspProc = cp.spawn(syllogBin(), ['lsp'], { stdio: ['pipe', 'pipe', 'pipe'] });
-  lspProc.stdout.on('data', handleData);
-  requestRpc('initialize', { capabilities: {} }).then(() => {
-    sendRpc({ jsonrpc: '2.0', method: 'initialized', params: {} });
-  });
+  if (isWorkspaceTrusted()) {
+    startLsp();
+  } else if (typeof vscode.workspace.onDidGrantWorkspaceTrust === 'function') {
+    context.subscriptions.push(
+      vscode.workspace.onDidGrantWorkspaceTrust(() => {
+        startLsp();
+      })
+    );
+  }
 
   context.subscriptions.push(
     vscode.workspace.onDidOpenTextDocument((doc) => {
@@ -89,6 +188,15 @@ function activate(context) {
           jsonrpc: '2.0',
           method: 'textDocument/didChange',
           params: { textDocument: { uri: ev.document.uri.toString(), version: ev.document.version }, contentChanges: [{ text: ev.document.getText() }] }
+        });
+      }
+    }),
+    vscode.workspace.onDidCloseTextDocument((doc) => {
+      if (doc.languageId === 'syllog') {
+        sendRpc({
+          jsonrpc: '2.0',
+          method: 'textDocument/didClose',
+          params: { textDocument: { uri: doc.uri.toString() } }
         });
       }
     }),
@@ -122,6 +230,16 @@ function activate(context) {
         return new vscode.Location(vscode.Uri.parse(res.uri), new vscode.Range(r.start.line, r.start.character, r.end.line, r.end.character));
       }
     }),
+    vscode.languages.registerCompletionItemProvider('syllog', {
+      async provideCompletionItems(doc, pos) {
+        const res = await requestRpc('textDocument/completion', {
+          textDocument: { uri: doc.uri.toString() },
+          position: { line: pos.line, character: pos.character }
+        });
+        if (!Array.isArray(res)) return [];
+        return res.map((item) => new vscode.CompletionItem(item.label, item.kind));
+      }
+    }),
     vscode.commands.registerCommand('syllog.checkProject', () => runCliTask(['check', '.'])),
     vscode.commands.registerCommand('syllog.runProject', () => runCliTask(['run', '.'])),
     vscode.commands.registerCommand('syllog.testProject', () => runCliTask(['test'])),
@@ -129,13 +247,8 @@ function activate(context) {
   );
 }
 
-function runCliTask(args) {
-  const term = vscode.window.createTerminal('Syllog');
-  term.show();
-  term.sendText(`${syllogBin()} ${args.join(' ')}`);
-}
-
 function deactivate() {
+  rejectAllPending('Extension deactivated');
   if (lspProc) {
     sendRpc({ jsonrpc: '2.0', method: 'exit', params: {} });
     lspProc.kill();
@@ -143,4 +256,4 @@ function deactivate() {
   }
 }
 
-module.exports = { activate, deactivate };
+module.exports = { activate, deactivate, runCliTask, syllogBin, handleData };

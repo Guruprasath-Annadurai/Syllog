@@ -49,3 +49,33 @@ fn idempotent_across_executable_examples() {
     let twice = format_source(&once).unwrap();
     assert_eq!(once, twice);
 }
+
+#[test]
+fn golden_grammar_and_string_literal_preservation() {
+    let src = "fn  greet ( )->String{\n    \"hello   world // not a comment /* keep */\"\n}\n";
+    let once = format_source(src).unwrap();
+    let twice = format_source(&once).unwrap();
+    assert_eq!(once, twice);
+    assert!(once.contains("\"hello   world // not a comment /* keep */\""));
+}
+
+#[test]
+fn deterministic_generated_corpus_idempotence() {
+    for idx in 0..24_usize {
+        let op = match idx % 4 {
+            0 => "+",
+            1 => "-",
+            2 => "*",
+            _ => "/",
+        };
+        let ws = " ".repeat((idx % 3) + 1);
+        let generated = format!(
+            "module{ws}gen_{idx};\npub{ws}enum{ws}Flag_{idx}{{off,on}}\npub{ws}fn{ws}calc_{idx}(a:I64,b:I64)->I64{{\nlet{ws}v:I64=a{ws}{op}{ws}(b+1);\nmatch{ws}v<10{{true=>v,false=>10}}\n}}\n#[test]\nfn{ws}t_{idx}()->Bool{{calc_{idx}(2,3)==calc_{idx}(2,3)}}\n"
+        );
+        let first = format_source(&generated).expect("generated program must format");
+        let second = format_source(&first).expect("formatted output must be idempotent");
+        let again = format_source(&generated).expect("formatter must be deterministic");
+        assert_eq!(first, second, "idempotence failed on case {idx}");
+        assert_eq!(first, again, "determinism failed on case {idx}");
+    }
+}

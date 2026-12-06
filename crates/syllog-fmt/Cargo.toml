@@ -9,6 +9,7 @@ repository.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+serde_json.workspace = true
 syllog-parser = { path = "../syllog-parser", version = "0.1.0" }
 thiserror.workspace = true
 

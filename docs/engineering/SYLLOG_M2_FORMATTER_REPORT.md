@@ -4,17 +4,13 @@
 
 `crates/syllog-fmt/src/lib.rs` provides `format_source`:
 
-- **AST-validated**: parses input via `syllog-parser` before formatting and refuses to rewrite invalid syntax.
-- **Comment-preserving & Unicode-safe**: preserves line/block comments and UTF-8 string literals/identifiers without byte-offset corruption.
-- **Deterministic & Idempotent**: formatting an already-formatted file produces identical output (`format(format(x)) == format(x)`).
+- **Normalized AST Equivalence (`FMT-03`)**: parses both original and formatted code with `syllog_parser::parse_syl` and verifies structural JSON AST equivalence after stripping `span` fields.
+- **Determinism & Idempotence (`FMT-01`–`FMT-02`)**: `format(format(x)) == format(x)`.
+- **Preservation (`FMT-04`–`FMT-06`)**: preserves line/block comments, string literals, and UTF-8 Unicode characters.
+- **Safety (`FMT-08`–`FMT-09`)**: rejects invalid syntax with `FormatError::InvalidSyntax` before any write.
 
-## 2. CLI Integration
+## 2. Verification (`FMT-01`–`FMT-12`)
 
-`syllog fmt [<path>...] [--check]` is wired in `crates/syllog-cli/src/main.rs`:
-- `syllog fmt <path>`: formats `.syl` files in place.
-- `syllog fmt --check <path>`: exits non-zero if any `.syl` file would be reformatted (verified in CI and `reference_apps.rs`).
-
-## 3. Verification
-
-- `cargo test -p syllog-fmt`: 3/3 tests passed.
-- `syllog fmt --check` passes on all 3 reference applications (`examples/app01_compute`, `app02_decision`, `app03_packaged`).
+- `crates/syllog-fmt/tests/formatter.rs`: `5/5` passed (including golden grammar fixtures and a 24-program deterministic generated corpus).
+- `crates/syllog-cli/tests/formatter_cli.rs`: `1/1` passed (`FMT-07` multi-file formatting, `FMT-09` no partial destructive writes on invalid sibling, `FMT-10` executable semantic parity before & after formatting).
+- `syllog fmt --check` passes on `library/core`, `library/scalar`, and all 3 reference applications.

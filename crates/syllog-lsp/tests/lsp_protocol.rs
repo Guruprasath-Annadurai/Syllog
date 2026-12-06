@@ -180,3 +180,118 @@ fn lsp_full_lifecycle_diagnostics_navigation_formatting_and_cancel() {
     let cancelled = messages.iter().find(|m| m["id"] == 8).unwrap();
     assert_eq!(cancelled["error"]["code"], -32800);
 }
+
+#[test]
+fn uri_edge_cases_versioning_multifile_and_framing_bounds() {
+    use syllog_lsp::{path_to_uri, uri_to_path};
+
+    // Spaces, percent-encoding, Unicode, Windows drive letters, UNC/non-file/invalid rejection
+    assert_eq!(
+        uri_to_path("file:///tmp/my%20dir/hello%20world.syl"),
+        Some(std::path::PathBuf::from("/tmp/my dir/hello world.syl"))
+    );
+    assert_eq!(
+        uri_to_path("file:///tmp/%F0%9F%9A%80.syl"),
+        Some(std::path::PathBuf::from("/tmp/🚀.syl"))
+    );
+    assert_eq!(
+        uri_to_path("file:///C:/Users/dev/app.syl"),
+        Some(std::path::PathBuf::from("C:/Users/dev/app.syl"))
+    );
+    assert_eq!(
+        uri_to_path("file://C:/Users/dev/app.syl"),
+        Some(std::path::PathBuf::from("C:/Users/dev/app.syl"))
+    );
+    assert_eq!(uri_to_path("file://server/share/a.syl"), None);
+    assert_eq!(uri_to_path("http://example.com/a.syl"), None);
+    assert_eq!(uri_to_path("untitled:Untitled-1"), None);
+    assert_eq!(uri_to_path("file:///tmp/%ZZ.syl"), None);
+    assert_eq!(uri_to_path("file:///tmp/%2"), None);
+    assert_eq!(
+        path_to_uri(std::path::Path::new("/tmp/my dir/a.syl")),
+        "file:///tmp/my%20dir/a.syl"
+    );
+
+    // Malformed & oversized framing rejected cleanly
+    let oversized = b"Content-Length: 999999999\r\n\r\n{}".to_vec();
+    let mut reader = std::io::Cursor::new(oversized);
+    let mut output = Vec::new();
+    assert!(
+        LanguageServer::new()
+            .serve_stream(&mut reader, &mut output)
+            .is_err()
+    );
+
+    let malformed_json = frame(&serde_json::Value::Null);
+    let _ = malformed_json;
+    let bad_payload = b"Content-Length: 5\r\n\r\n{bad}".to_vec();
+    let mut bad_reader = std::io::Cursor::new(bad_payload);
+    assert!(
+        LanguageServer::new()
+            .serve_stream(&mut bad_reader, &mut output)
+            .is_err()
+    );
+
+    // LSP-03 & LSP-15: Version-aware updates + multi-file unsaved changes
+    let tmp = tempfile::tempdir().unwrap();
+    std::fs::write(
+        tmp.path().join("Syllog.toml"),
+        "[package]\nname = \"lsp_mf\"\nversion = \"0.1.0\"\nedition = \"2026\"\n[[targets]]\nname = \"app\"\nkind = \"bin\"\npath = \"src/main.syl\"\n[dependencies]\n[capabilities]\nprofile = \"none\"\nmax_memory_bytes = 65536\n",
+    )
+    .unwrap();
+    std::fs::create_dir_all(tmp.path().join("src")).unwrap();
+    let helper_path = tmp.path().join("src/helper.syl");
+    let main_path = tmp.path().join("src/main.syl");
+    std::fs::write(&helper_path, "module helper;\npub fn v() -> I64 { 1 }\n").unwrap();
+    std::fs::write(
+        &main_path,
+        "module main;\nuse helper::v;\nfn main() -> I64 { v() }\n",
+    )
+    .unwrap();
+
+    let helper_uri = path_to_uri(&helper_path);
+    let main_uri = path_to_uri(&main_path);
+    let mut input = Vec::new();
+    input.extend(frame(
+        &json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {} }),
+    ));
+    // Open helper at version 2 with valid `w()`
+    input.extend(frame(&json!({
+        "jsonrpc": "2.0",
+        "method": "textDocument/didOpen",
+        "params": { "textDocument": { "uri": helper_uri, "languageId": "syllog", "version": 2, "text": "module helper;\npub fn w() -> I64 { 2 }\n" } }
+    })));
+    // Stale version 1 update on helper must be ignored
+    input.extend(frame(&json!({
+        "jsonrpc": "2.0",
+        "method": "textDocument/didChange",
+        "params": { "textDocument": { "uri": helper_uri, "version": 1 }, "contentChanges": [{ "text": "module helper;\nBROKEN" }] }
+    })));
+    // Open main using unsaved `helper::w`
+    input.extend(frame(&json!({
+        "jsonrpc": "2.0",
+        "method": "textDocument/didOpen",
+        "params": { "textDocument": { "uri": main_uri, "languageId": "syllog", "version": 1, "text": "module main;\nuse helper::w;\nfn main() -> I64 { w() }\n" } }
+    })));
+    input.extend(frame(
+        &json!({ "jsonrpc": "2.0", "method": "exit", "params": {} }),
+    ));
+
+    let mut mf_reader = std::io::Cursor::new(input);
+    let mut mf_out = Vec::new();
+    LanguageServer::new()
+        .serve_stream(&mut mf_reader, &mut mf_out)
+        .unwrap();
+    let msgs = parse_frames(&mf_out);
+    let main_diag = msgs
+        .iter()
+        .rfind(|m| m["method"] == "textDocument/publishDiagnostics")
+        .unwrap();
+    assert!(
+        main_diag["params"]["diagnostics"]
+            .as_array()
+            .unwrap()
+            .is_empty(),
+        "unsaved helper::w() should resolve cleanly across unsaved files: {main_diag}"
+    );
+}

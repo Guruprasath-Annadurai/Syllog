@@ -1,0 +1,48 @@
+module core;
+
+pub enum Ordering {
+    less,
+    equal,
+    greater,
+}
+
+pub fn min_i64(left: I64, right: I64) -> I64 {
+    match right < left {
+        true => right,
+        false => left,
+    }
+}
+
+pub fn max_i64(left: I64, right: I64) -> I64 {
+    match left < right {
+        true => right,
+        false => left,
+    }
+}
+
+pub fn clamp_i64(value: I64, minimum: I64, maximum: I64) -> I64 {
+    min_i64(max_i64(value, minimum), maximum)
+}
+
+pub fn compare_i64(left: I64, right: I64) -> Ordering {
+    match left < right {
+        true => Ordering::less,
+        false => match left == right {
+            true => Ordering::equal,
+            false => Ordering::greater,
+        },
+    }
+}
+
+#[test]
+fn test_core_executable_primitives() -> Bool {
+    let min_ok: Bool = min_i64(3, 7) == 3 && min_i64(0 - 5, 2) == (0 - 5);
+    let max_ok: Bool = max_i64(3, 7) == 7 && max_i64(0 - 5, 2) == 2;
+    let clamp_ok: Bool = clamp_i64(15, 0, 10) == 10 && clamp_i64(0 - 3, 0, 10) == 0 && clamp_i64(5, 0, 10) == 5;
+    let cmp_ok: Bool = match compare_i64(1, 2) {
+        Ordering::less => true,
+        Ordering::equal => false,
+        Ordering::greater => false,
+    };
+    min_ok && max_ok && clamp_ok && cmp_ok
+}

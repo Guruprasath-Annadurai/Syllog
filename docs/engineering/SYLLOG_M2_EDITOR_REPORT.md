@@ -2,14 +2,13 @@
 
 ## 1. VS Code Extension (`editors/vscode/`)
 
-- `editors/vscode/package.json`: extension manifest for `.syl` files, `syllog` language ID, and configuration (`syllog.lsp.path`).
-- `editors/vscode/language-configuration.json`: brackets, auto-closing pairs, and `//` / `/* */` comment rules.
-- `editors/vscode/syntaxes/syllog.tmLanguage.json`: TextMate grammar for Syllog keywords, types (`I64`, `U64`, `Bool`, `String`, `()`), comments, strings, and numbers.
-- `editors/vscode/src/extension.js`: lightweight LSP stdio client launching `syllog lsp` without external npm dependencies.
-- `editors/vscode/README.md`: setup and usage instructions.
+- `editors/vscode/src/extension.js`: hardened LSP stdio client and task runner.
+  - **No shell interpolation (`EXT-01`–`EXT-03`)**: `runCliTask` uses `vscode.ProcessExecution(bin, args)` inside `vscode.Task` instead of terminal string interpolation, safely isolating spaces and shell metacharacters.
+  - **Workspace Trust (`EXT-04`)**: checks `vscode.workspace.isTrusted !== false` before spawning `syllog lsp` or running CLI tasks, and listens to `onDidGrantWorkspaceTrust`.
+  - **Lifecycle & Bounds (`EXT-05`–`EXT-13`, `EXT-15`)**: handles `error`/`exit` events to reject pending promises, enforces `MAX_BUFFER_BYTES` (8 MiB) and `MAX_PENDING_REQUESTS` (256), and wires `didOpen`, `didChange`, `didClose`, `formatting`, `hover`, `definition`, and `completion`.
 
-## 2. Constraints & Verification
+## 2. Verification & Honest Limitation
 
-- No unapproved logo concepts and no marketplace publication artifacts.
-- `node -c editors/vscode/src/extension.js` passed.
-- JSON syntax validation passed on `package.json`, `language-configuration.json`, and `syntaxes/syllog.tmLanguage.json`.
+- `node -c editors/vscode/src/extension.js` and `node editors/vscode/test/extension.test.js` passed (`EXT-01`–`EXT-13`, `EXT-15` verified with mocked `vscode` API and live `target/debug/syllog lsp` process).
+- **Truthful Limitation (`EXT-14`)**: Live GUI VS Code Extension Host binary is not installed in this headless Linux CI environment (`PARTIAL` / `BLOCKED` on GUI host).
+- No unapproved logos and no marketplace publication artifacts.

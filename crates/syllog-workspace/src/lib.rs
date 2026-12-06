@@ -174,7 +174,7 @@ pub fn compile_project_target_with_overrides(
     target: &Target,
     overrides: &BTreeMap<PathBuf, String>,
 ) -> anyhow::Result<WorkspaceCompilation> {
-    let paths = collect_target_syl_sources(project, target)?;
+    let paths = collect_target_syl_sources_with_overrides(project, target, overrides)?;
     let has_dependencies = !project.manifest.dependencies.is_empty();
     let watched_files = target_watched_files(project, target)?;
 
@@ -274,13 +274,38 @@ pub fn target_watched_files(project: &Project, target: &Target) -> anyhow::Resul
     Ok(files)
 }
 
+const MAX_SOURCE_FILES: usize = 1024;
+const MAX_DIRECTORY_DEPTH: usize = 64;
+const MAX_SOURCE_BYTES: u64 = 1_048_576;
+
 fn collect_target_syl_sources(project: &Project, target: &Target) -> anyhow::Result<Vec<PathBuf>> {
-    let source_root = target.path.parent().unwrap_or(&project.root);
-    let mut files = collect_syl_sources(source_root)?;
+    collect_target_syl_sources_with_overrides(project, target, &BTreeMap::new())
+}
+
+#[allow(clippy::too_many_lines)]
+fn collect_target_syl_sources_with_overrides(
+    project: &Project,
+    target: &Target,
+    overrides: &BTreeMap<PathBuf, String>,
+) -> anyhow::Result<Vec<PathBuf>> {
+    let root_canon = project
+        .root
+        .canonicalize()
+        .with_context(|| format!("could not resolve project root {}", project.root.display()))?;
     let target_canon = target
         .path
         .canonicalize()
-        .unwrap_or_else(|_| target.path.clone());
+        .with_context(|| format!("could not resolve target {}", target.path.display()))?;
+    if !target_canon.starts_with(&root_canon) {
+        anyhow::bail!(
+            "target path {} escapes project root {}",
+            target.path.display(),
+            project.root.display()
+        );
+    }
+
+    let source_root = target.path.parent().unwrap_or(&project.root);
+    let mut candidates = collect_syl_sources(source_root)?;
     let other_targets: BTreeSet<PathBuf> = project
         .manifest
         .targets
@@ -293,14 +318,109 @@ fn collect_target_syl_sources(project: &Project, target: &Target) -> anyhow::Res
             (canon != target_canon).then_some(canon)
         })
         .collect();
-    files.retain(|path| {
+    candidates.retain(|path| {
         let canon = path.canonicalize().unwrap_or_else(|_| path.clone());
-        !other_targets.contains(&canon)
+        canon.starts_with(&root_canon) && !other_targets.contains(&canon)
     });
-    if files.is_empty() {
-        files.push(target.path.clone());
+    if !candidates
+        .iter()
+        .any(|p| p.canonicalize().unwrap_or_else(|_| p.clone()) == target_canon)
+    {
+        candidates.push(target_canon.clone());
     }
-    Ok(files)
+
+    let mut module_map: BTreeMap<Vec<String>, Vec<PathBuf>> = BTreeMap::new();
+    let mut own_module_map: BTreeMap<PathBuf, Vec<String>> = BTreeMap::new();
+    let mut imports_map: BTreeMap<PathBuf, Vec<Vec<String>>> = BTreeMap::new();
+    let mut path_map: BTreeMap<PathBuf, PathBuf> = BTreeMap::new();
+
+    for path in &candidates {
+        let canon = path.canonicalize().unwrap_or_else(|_| path.clone());
+        path_map.insert(canon.clone(), path.clone());
+        let Ok(source) = read_source_with_override(path, overrides) else {
+            continue;
+        };
+        if let Ok(ast) = syllog_parser::parse_syl(&source) {
+            if let Some(module) = &ast.module {
+                module_map
+                    .entry(module.path.clone())
+                    .or_default()
+                    .push(canon.clone());
+                own_module_map.insert(canon.clone(), module.path.clone());
+            }
+            let mut imports = Vec::new();
+            for imp in &ast.imports {
+                if imp.path.len() >= 2 {
+                    imports.push(imp.path[..imp.path.len() - 1].to_vec());
+                }
+            }
+            imports_map.insert(canon, imports);
+        } else {
+            let mut imports = Vec::new();
+            for line in source.lines() {
+                let trimmed = line.trim();
+                if let Some(rest) = trimmed
+                    .strip_prefix("module ")
+                    .and_then(|s| s.strip_suffix(';'))
+                {
+                    let segs: Vec<String> = rest.split("::").map(|s| s.trim().to_owned()).collect();
+                    if !segs.is_empty() {
+                        module_map
+                            .entry(segs.clone())
+                            .or_default()
+                            .push(canon.clone());
+                        own_module_map.insert(canon.clone(), segs);
+                    }
+                } else if let Some(rest) = trimmed
+                    .strip_prefix("use ")
+                    .and_then(|s| s.strip_suffix(';'))
+                {
+                    let path_part = rest.split(" as ").next().unwrap_or(rest).trim();
+                    let segs: Vec<String> =
+                        path_part.split("::").map(|s| s.trim().to_owned()).collect();
+                    if segs.len() >= 2 {
+                        imports.push(segs[..segs.len() - 1].to_vec());
+                    }
+                }
+            }
+            imports_map.insert(canon, imports);
+        }
+    }
+
+    let mut visited = BTreeSet::new();
+    let mut queue = vec![target_canon.clone()];
+    while let Some(current) = queue.pop() {
+        if !visited.insert(current.clone()) {
+            continue;
+        }
+        if let Some(own_mod) = own_module_map.get(&current)
+            && let Some(siblings) = module_map.get(own_mod)
+        {
+            for sibling in siblings {
+                if !visited.contains(sibling) {
+                    queue.push(sibling.clone());
+                }
+            }
+        }
+        if let Some(imports) = imports_map.get(&current) {
+            for mod_path in imports {
+                if let Some(dep_paths) = module_map.get(mod_path) {
+                    for dep in dep_paths {
+                        if !visited.contains(dep) {
+                            queue.push(dep.clone());
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let mut result: Vec<PathBuf> = visited
+        .into_iter()
+        .map(|canon| path_map.get(&canon).cloned().unwrap_or(canon))
+        .collect();
+    result.sort();
+    Ok(result)
 }
 
 /// Computes a deterministic SHA-256 fingerprint for `target` across all watched files.
@@ -344,24 +464,30 @@ pub fn project_source_paths(path: &Path) -> anyhow::Result<Vec<PathBuf>> {
             .iter()
             .find(|target| target.path == canonical)
         {
-            return collect_syl_sources(target.path.parent().unwrap_or(&project.root));
+            return collect_target_syl_sources(&project, target);
         }
         return Ok(vec![canonical]);
     }
     let project = syllog_project::discover(path).context("could not discover Syllog project")?;
     let target = select_primary_target(&project)?;
-    collect_syl_sources(target.path.parent().unwrap_or(&project.root))
+    collect_target_syl_sources(&project, target)
 }
 
 /// Collects all non-symlink `.syl` files below `root` in deterministic sorted order.
 ///
 /// # Errors
 ///
-/// Returns an error if `root` cannot be read or contains no `.syl` files.
+/// Returns an error if `root` cannot be read, contains no `.syl` files, or exceeds bounds.
 pub fn collect_syl_sources(root: &Path) -> anyhow::Result<Vec<PathBuf>> {
-    let mut pending = vec![root.to_owned()];
+    let mut pending = vec![(root.to_owned(), 0_usize)];
     let mut sources = Vec::new();
-    while let Some(directory) = pending.pop() {
+    while let Some((directory, depth)) = pending.pop() {
+        if depth > MAX_DIRECTORY_DEPTH {
+            anyhow::bail!(
+                "source directory depth exceeds limit ({MAX_DIRECTORY_DEPTH}) at {}",
+                directory.display()
+            );
+        }
         for entry in fs::read_dir(&directory)
             .with_context(|| format!("could not read source directory {}", directory.display()))?
         {
@@ -371,14 +497,24 @@ pub fn collect_syl_sources(root: &Path) -> anyhow::Result<Vec<PathBuf>> {
                 continue;
             }
             if file_type.is_dir() {
-                pending.push(entry.path());
+                pending.push((entry.path(), depth + 1));
             } else if file_type.is_file()
                 && entry
                     .path()
                     .extension()
                     .is_some_and(|extension| extension == "syl")
             {
+                let metadata = entry.metadata()?;
+                if metadata.len() > MAX_SOURCE_BYTES {
+                    anyhow::bail!(
+                        "source file {} exceeds maximum size ({MAX_SOURCE_BYTES} bytes)",
+                        entry.path().display()
+                    );
+                }
                 sources.push(entry.path());
+                if sources.len() > MAX_SOURCE_FILES {
+                    anyhow::bail!("source file count exceeds limit ({MAX_SOURCE_FILES})");
+                }
             }
         }
     }
