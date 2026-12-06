@@ -4,7 +4,7 @@ use syllog_fmt::{FormatError, format_source};
 
 #[test]
 fn formats_module_enum_match_and_preserves_comments() {
-    let raw = r#"
+    let raw = r"
 // Header comment
 module   demo ;
 use  math::add ;
@@ -15,7 +15,7 @@ fn  score( m:Mode , x:I64 )->I64{
     let base:I64=match m{Mode::fast=>10,Mode::safe=>20,Mode::strict=>30,}; // arm comment
     return base+x;
 }
-"#;
+";
     let once = format_source(raw).expect("valid source must format");
     let twice = format_source(&once).expect("formatted output must re-parse and format");
     assert_eq!(once, twice, "formatter must be idempotent");

@@ -189,7 +189,7 @@ pub fn compile_project_target_with_overrides(
             &source,
             watched_files,
         );
-        result.artifact_digest = compute_target_digest(project, target, &result.source_texts, &[])?;
+        result.artifact_digest = compute_target_digest(project, target, &result.source_texts, &[]);
         return Ok(result);
     }
 
@@ -209,7 +209,7 @@ pub fn compile_project_target_with_overrides(
     let dependency_files: Vec<String> = dependencies.iter().map(|d| d.file.clone()).collect();
     sources.extend(dependencies);
 
-    let artifact_digest = compute_target_digest(project, target, &source_texts, &dependency_files)?;
+    let artifact_digest = compute_target_digest(project, target, &source_texts, &dependency_files);
     let compilation = compile_package_executable(sources);
     if !compilation.success() {
         return Ok(WorkspaceCompilation {
@@ -225,9 +225,9 @@ pub fn compile_project_target_with_overrides(
         });
     }
 
-    let hir = compilation
-        .hir
-        .expect("successful package compilation produces linked HIR");
+    let Some(hir) = compilation.hir else {
+        anyhow::bail!("successful package compilation produces linked HIR");
+    };
     Ok(lower_hir_bundle(
         target.name.clone(),
         project.root.clone(),
@@ -763,7 +763,7 @@ fn compute_target_digest(
     target: &Target,
     source_texts: &BTreeMap<String, String>,
     dependency_files: &[String],
-) -> anyhow::Result<String> {
+) -> String {
     let mut hasher = Sha256::new();
     hasher.update(target.name.as_bytes());
     hasher.update([0]);
@@ -785,7 +785,7 @@ fn compute_target_digest(
         hasher.update(dep.as_bytes());
         hasher.update([0]);
     }
-    Ok(format!("{:x}", hasher.finalize()))
+    format!("{:x}", hasher.finalize())
 }
 
 fn read_source_with_override(

@@ -1,0 +1,13 @@
+module main;
+
+use rules::RiskTier;
+use rules::classify_score;
+use rules::tier_weight;
+
+fn main() -> I64 {
+    tier_weight(classify_score(65))
+}
+
+#[test] fn test_classification() -> Bool {
+    tier_weight(classify_score(90)) == 1 && tier_weight(classify_score(65)) == 2 && tier_weight(classify_score(20)) == 3
+}

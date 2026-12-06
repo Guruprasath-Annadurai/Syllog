@@ -1,0 +1,11 @@
+module main;
+
+use math::sum_squares;
+
+fn main() -> I64 {
+    sum_squares(3, 4)
+}
+
+#[test] fn test_sum_squares() -> Bool {
+    sum_squares(3, 4) == 25
+}

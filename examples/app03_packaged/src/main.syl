@@ -1,0 +1,11 @@
+module main;
+
+use helpermath::add_scaled;
+
+fn main() -> I64 {
+    add_scaled(10, 4, 3)
+}
+
+#[test] fn test_add_scaled() -> Bool {
+    add_scaled(10, 4, 3) == 22
+}

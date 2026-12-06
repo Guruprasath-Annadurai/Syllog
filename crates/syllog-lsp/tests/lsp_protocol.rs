@@ -39,6 +39,7 @@ fn parse_frames(raw: &[u8]) -> Vec<Value> {
 }
 
 #[test]
+#[allow(clippy::too_many_lines)]
 fn lsp_full_lifecycle_diagnostics_navigation_formatting_and_cancel() {
     let tmp = tempfile::tempdir().unwrap();
     let file_path = tmp.path().join("demo.syl");

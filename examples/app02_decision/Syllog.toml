@@ -1,0 +1,17 @@
+[package]
+name = "app02_decision"
+version = "0.1.0"
+edition = "2026"
+
+[[targets]]
+name = "app"
+kind = "bin"
+path = "src/main.syl"
+
+[dependencies]
+
+[capabilities]
+profile = "none"
+network = []
+environment = []
+max_memory_bytes = 65536

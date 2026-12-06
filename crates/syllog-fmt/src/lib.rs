@@ -48,6 +48,7 @@ pub fn format_source(source: &str) -> Result<String, FormatError> {
     Ok(formatted)
 }
 
+#[allow(clippy::too_many_lines)]
 fn tokenize(source: &str) -> Vec<Token> {
     let chars: Vec<char> = source.chars().collect();
     let mut tokens = Vec::new();
@@ -310,10 +311,7 @@ fn emit_formatted(tokens: &[Token]) -> String {
                 at_line_start = true;
             }
         } else if tok.text == "," && paren_depth == 0 && bracket_depth == 0 && indent > 0 {
-            if !next_is_inline_comment && !next.is_some_and(|n| n.text == "}") {
-                out.push('\n');
-                at_line_start = true;
-            } else if next.is_some_and(|n| n.text == "}") {
+            if !next_is_inline_comment || next.is_some_and(|n| n.text == "}") {
                 out.push('\n');
                 at_line_start = true;
             }
@@ -344,10 +342,9 @@ fn needs_space(prev: Option<&Token>, curr: &Token, _paren_depth: usize) -> bool 
         return true;
     }
     match (prev.text.as_str(), curr.text.as_str()) {
-        (_, "," | ";" | ")" | "]" | "::" | "." | ":") => false,
-        ("(" | "[" | "::" | "." | "#" | "@", _) => false,
-        // Unary `!` or `&` in `!{...}` or `&x`
-        ("!", "{") => false,
+        (_, "," | ";" | ")" | "]" | "::" | "." | ":")
+        | ("(" | "[" | "::" | "." | "#" | "@", _)
+        | ("!", "{") => false,
         ("&", _) if curr.kind == TokenKind::IdentOrKw => false,
         // Function call `foo(` vs `match (` / `if (` / `return (`
         (_, "(") if prev.kind == TokenKind::IdentOrKw => {

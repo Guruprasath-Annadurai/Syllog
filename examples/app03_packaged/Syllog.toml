@@ -1,0 +1,18 @@
+[package]
+name = "app03_packaged"
+version = "0.1.0"
+edition = "2026"
+
+[[targets]]
+name = "app"
+kind = "bin"
+path = "src/main.syl"
+
+[dependencies]
+helpermath = "0.1.0"
+
+[capabilities]
+profile = "none"
+network = []
+environment = []
+max_memory_bytes = 65536

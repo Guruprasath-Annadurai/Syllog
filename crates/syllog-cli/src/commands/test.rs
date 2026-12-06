@@ -95,6 +95,11 @@ fn discover_target_tests(
             source_text.insert(file.clone(), source.clone());
             sources.push(syllog_compiler::PackageSource { file, source });
         }
+        let dependencies = syllog_workspace::load_locked_dependency_sources(&project)?;
+        for dependency in &dependencies {
+            source_text.insert(dependency.file.clone(), dependency.source.clone());
+        }
+        sources.extend(dependencies);
         let compilation = syllog_compiler::compile_package_executable(sources);
         if !compilation.success() {
             let rendered = compilation

@@ -1,0 +1,9 @@
+module math;
+
+pub fn square(n: I64) -> I64 {
+    n * n
+}
+
+pub fn sum_squares(a: I64, b: I64) -> I64 {
+    square(a) + square(b)
+}
