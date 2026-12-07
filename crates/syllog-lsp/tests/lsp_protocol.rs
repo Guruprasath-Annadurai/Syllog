@@ -355,3 +355,21 @@ fn uri_edge_cases_versioning_multifile_and_framing_bounds() {
         "unsaved helper::w() should resolve cleanly across unsaved files: {main_diag}"
     );
 }
+
+#[test]
+fn sec_ext_07_08_deeply_nested_raw_value_json_does_not_overflow_stack() {
+    // Regression fixture for RUSTSEC-2026-0650 (nested "$serde_json::private::RawValue" depth bypass)
+    let mut nested = "1".to_string();
+    for _ in 0..400 {
+        let text = format!("{}{nested}{}", "[".repeat(120), "]".repeat(120))
+            .replace('\\', "\\u005c")
+            .replace('"', "\\u0022");
+        nested = format!(r#"{{"$serde_json::private::RawValue":"{text}"}}"#);
+    }
+    let body = format!(r#"{{"jsonrpc":"2.0","id":1,"method":"initialize","params":{nested}}}"#);
+    let framed = format!("Content-Length: {}\r\n\r\n{body}", body.len()).into_bytes();
+    let mut reader = std::io::Cursor::new(framed);
+    let mut output = Vec::new();
+    // Must either reject cleanly with Err or handle without stack overflow
+    let _ = LanguageServer::new().serve_stream(&mut reader, &mut output);
+}

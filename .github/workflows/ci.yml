@@ -65,4 +65,9 @@ jobs:
         run: bash scripts/ci.sh
 
       - name: Run VS Code extension unit tests
-        run: node editors/vscode/test/extension.test.js
+        run: |
+          node --version
+          node editors/vscode/test/extension.test.js
+
+      - name: Verify clean installation across OS
+        run: bash scripts/qualify_install.sh

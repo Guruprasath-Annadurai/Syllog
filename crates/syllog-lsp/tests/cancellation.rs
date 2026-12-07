@@ -391,3 +391,104 @@ fn cancel_06_11_version_superseding_and_did_close_clears_diagnostics() {
     assert!(read_one_frame(&mut reader_buf).is_none());
     server_handle.join().unwrap();
 }
+
+#[test]
+fn cancel_real_workload_without_hooks_measures_latency_and_cleanup() {
+    use std::fmt::Write as _;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let file_path = tmp.path().join("heavy.syl");
+    let mut src = String::new();
+    for i in 0..80 {
+        let _ = writeln!(src, "fn f_{i}(x: I64) -> I64 {{ x + {i} }}");
+    }
+    src.push_str("fn main() -> I64 { f_79(1) }\n");
+    std::fs::write(&file_path, &src).unwrap();
+    let uri = path_to_uri(&file_path);
+
+    let (client_read, server_write) = std::io::pipe().unwrap();
+    let (server_read, mut client_write) = std::io::pipe().unwrap();
+
+    let server_handle = std::thread::spawn(move || {
+        let mut reader = BufReader::new(server_read);
+        let mut writer = server_write;
+        let mut server = LanguageServer::new();
+        server.serve_stream(&mut reader, &mut writer).unwrap();
+        assert_eq!(server.in_flight_count(), 0);
+    });
+
+    let mut reader_buf = BufReader::new(client_read);
+    client_write
+        .write_all(&frame(&json!({
+            "jsonrpc": "2.0",
+            "method": "textDocument/didOpen",
+            "params": { "textDocument": { "uri": uri, "languageId": "syllog", "version": 1, "text": src } }
+        })))
+        .unwrap();
+    client_write.flush().unwrap();
+    let diag = read_one_frame(&mut reader_buf).unwrap();
+    assert_eq!(diag["method"], "textDocument/publishDiagnostics");
+
+    // Measure cancellation + unrelated request + shutdown without any artificial hooks
+    let t_req = Instant::now();
+    client_write
+        .write_all(&frame(&json!({
+            "jsonrpc": "2.0",
+            "id": 200,
+            "method": "workspace/symbol",
+            "params": { "query": "f_79" }
+        })))
+        .unwrap();
+    client_write
+        .write_all(&frame(&json!({
+            "jsonrpc": "2.0",
+            "method": "$/cancelRequest",
+            "params": { "id": 200 }
+        })))
+        .unwrap();
+    client_write
+        .write_all(&frame(&json!({
+            "jsonrpc": "2.0",
+            "id": 201,
+            "method": "textDocument/hover",
+            "params": { "textDocument": { "uri": uri }, "position": { "line": 80, "character": 20 } }
+        })))
+        .unwrap();
+    client_write.flush().unwrap();
+
+    let mut got_200 = false;
+    let mut got_201 = false;
+    while !(got_200 && got_201) {
+        let msg = read_one_frame(&mut reader_buf).unwrap();
+        if msg["id"] == 200 {
+            got_200 = true;
+        } else if msg["id"] == 201 {
+            got_201 = true;
+            assert!(msg.get("result").is_some());
+        }
+    }
+    let cancel_and_hover_ms = t_req.elapsed().as_secs_f64() * 1000.0;
+
+    let t_shut = Instant::now();
+    client_write
+        .write_all(&frame(
+            &json!({ "jsonrpc": "2.0", "id": 202, "method": "shutdown" }),
+        ))
+        .unwrap();
+    client_write
+        .write_all(&frame(&json!({ "jsonrpc": "2.0", "method": "exit" })))
+        .unwrap();
+    drop(client_write);
+
+    let shut_resp = read_one_frame(&mut reader_buf).unwrap();
+    assert_eq!(shut_resp["id"], 202);
+    assert!(read_one_frame(&mut reader_buf).is_none());
+    server_handle.join().unwrap();
+    let shutdown_ms = t_shut.elapsed().as_secs_f64() * 1000.0;
+
+    eprintln!(
+        "LSP_REAL_WORKLOAD: cancel_plus_hover_ms={cancel_and_hover_ms:.2} shutdown_ms={shutdown_ms:.2}"
+    );
+    assert!(cancel_and_hover_ms < 2000.0);
+    assert!(shutdown_ms < 1000.0);
+}
