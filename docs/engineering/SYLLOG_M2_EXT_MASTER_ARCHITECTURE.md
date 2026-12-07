@@ -15,13 +15,13 @@
 5. **Stage E5:** Integration into `library/alloc`, `library/io`, `library/async`, `library/core`, `library/scalar`, four practical reference applications (`APP-EXT-01`..`04`), 3-OS CI, and independent qualification.
 
 ## 2. Companion Specifications
-- [SYLLOG_M2_EXT_COMPATIBILITY_PROFILE.md](file:///Users/ag/syllog-m2-mac-qualification/docs/engineering/SYLLOG_M2_EXT_COMPATIBILITY_PROFILE.md)
-- [SYLLOG_M2_EXT_IR_CONTRACT.md](file:///Users/ag/syllog-m2-mac-qualification/docs/engineering/SYLLOG_M2_EXT_IR_CONTRACT.md)
-- [SYLLOG_M2_EXT_LAYOUT_SPECIFICATION.md](file:///Users/ag/syllog-m2-mac-qualification/docs/engineering/SYLLOG_M2_EXT_LAYOUT_SPECIFICATION.md)
-- [SYLLOG_M2_EXT_OWNERSHIP_SPECIFICATION.md](file:///Users/ag/syllog-m2-mac-qualification/docs/engineering/SYLLOG_M2_EXT_OWNERSHIP_SPECIFICATION.md)
-- [SYLLOG_M2_EXT_RESOURCE_MODEL.md](file:///Users/ag/syllog-m2-mac-qualification/docs/engineering/SYLLOG_M2_EXT_RESOURCE_MODEL.md)
-- [SYLLOG_M2_EXT_CAPABILITY_AUTHORITY.md](file:///Users/ag/syllog-m2-mac-qualification/docs/engineering/SYLLOG_M2_EXT_CAPABILITY_AUTHORITY.md)
-- [SYLLOG_M2_EXT_ASYNC_SEMANTICS.md](file:///Users/ag/syllog-m2-mac-qualification/docs/engineering/SYLLOG_M2_EXT_ASYNC_SEMANTICS.md)
-- [SYLLOG_M2_EXT_DEPENDENCY_GRAPH.md](file:///Users/ag/syllog-m2-mac-qualification/docs/engineering/SYLLOG_M2_EXT_DEPENDENCY_GRAPH.md)
-- [SYLLOG_M2_EXT_THREAT_MODEL.md](file:///Users/ag/syllog-m2-mac-qualification/docs/engineering/SYLLOG_M2_EXT_THREAT_MODEL.md)
-- [SYLLOG_M2_EXT_ACCEPTANCE_MATRIX.md](file:///Users/ag/syllog-m2-mac-qualification/docs/engineering/SYLLOG_M2_EXT_ACCEPTANCE_MATRIX.md)
+- [SYLLOG_M2_EXT_COMPATIBILITY_PROFILE.md](SYLLOG_M2_EXT_COMPATIBILITY_PROFILE.md)
+- [SYLLOG_M2_EXT_IR_CONTRACT.md](SYLLOG_M2_EXT_IR_CONTRACT.md)
+- [SYLLOG_M2_EXT_LAYOUT_SPECIFICATION.md](SYLLOG_M2_EXT_LAYOUT_SPECIFICATION.md)
+- [SYLLOG_M2_EXT_OWNERSHIP_SPECIFICATION.md](SYLLOG_M2_EXT_OWNERSHIP_SPECIFICATION.md)
+- [SYLLOG_M2_EXT_RESOURCE_MODEL.md](SYLLOG_M2_EXT_RESOURCE_MODEL.md)
+- [SYLLOG_M2_EXT_CAPABILITY_AUTHORITY.md](SYLLOG_M2_EXT_CAPABILITY_AUTHORITY.md)
+- [SYLLOG_M2_EXT_ASYNC_SEMANTICS.md](SYLLOG_M2_EXT_ASYNC_SEMANTICS.md)
+- [SYLLOG_M2_EXT_DEPENDENCY_GRAPH.md](SYLLOG_M2_EXT_DEPENDENCY_GRAPH.md)
+- [SYLLOG_M2_EXT_THREAT_MODEL.md](SYLLOG_M2_EXT_THREAT_MODEL.md)
+- [SYLLOG_M2_EXT_ACCEPTANCE_MATRIX.md](SYLLOG_M2_EXT_ACCEPTANCE_MATRIX.md)

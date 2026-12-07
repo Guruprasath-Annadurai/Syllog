@@ -1,6 +1,6 @@
 # Syllog M2-EXT RFC Review Register
 
-**Governance Policy:** [docs/governance/rfc-process.md](file:///Users/ag/syllog-m2-mac-qualification/docs/governance/rfc-process.md) (Minimum 14-calendar-day formal review; no emergency waiver).
+**Governance Policy:** [docs/governance/rfc-process.md](../governance/rfc-process.md) (Minimum 14-calendar-day formal review; no emergency waiver).
 
 | RFC | Path | SHA-256 Digest | Stage | Required Owners | Status |
 |---|---|---|---|---|---|

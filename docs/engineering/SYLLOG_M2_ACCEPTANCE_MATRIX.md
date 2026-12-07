@@ -6,7 +6,7 @@
 
 | Gate | Requirement | Implementation & Verification Evidence | Disposition |
 |---|---|---|---|
-| `M2-G01` | Verified M0/M1 closure and provenance | PR #7 (`5100e44`), PR #10 (`786bca7`), CI `47639609934` & `47640534493` | `INDEPENDENTLY_QUALIFIED` |
+| `M2-G01` | Verified M0/M1 closure and provenance | PR #7 (`5100e44`), PR #10 (`786bca7`), post-merge main CI `47640789089` | `INDEPENDENTLY_QUALIFIED` |
 | `M2-G02` | Canonical compilation authority | `crates/syllog-workspace/src/lib.rs` shared by CLI, dev-server, LSP | `LOCAL_TEST_PASS` |
 | `M2-G03` | `DEV-01` through `DEV-10` | `crates/syllog-workspace/tests/dev_contracts.rs`, `incremental_and_security.rs` | `LOCAL_TEST_PASS` |
 | `M2-G04` | Dependency resolution and integrity | `validate_lock_graph`, `verify_locked_archive`, `locked_dependency_archive_paths`, `dependency_invalidation.rs` | `LOCAL_TEST_PASS` |
@@ -25,5 +25,5 @@
 | `M2-G17` | Performance and resource evidence | 5-trial release benchmarks + `ru_maxrss` on Apple M4 (`SYLLOG_M2_PERFORMANCE_REPORT.md`) | `LOCAL_TEST_PASS` |
 | `M2-G18` | M0/M1 conformance preservation | `syllog-spec-tests`, `SEC-01`–`SEC-10`, `RT-01`–`RT-08`, `NET-01`–`NET-06`, `ARITH`, `AGG`, `DISC` | `LOCAL_TEST_PASS` |
 | `M2-G19` | Pinned local canonical verification | `cargo fmt --check`, `clippy -- -D warnings`, `test`, `build`, `cargo deny check`, `scripts/ci.sh`, `extension.test.js`, `qualify_install.sh` | `LOCAL_TEST_PASS` |
-| `M2-G20` | Exact-candidate three-platform CI | GitHub Actions (`ubuntu-latest`, `macos-latest`, `windows-latest`) | Pending final push / CI run |
+| `M2-G20` | Exact-candidate three-platform CI | `f9e55ca` CI `47898625711` PASS (3 OS); `cc65943` CI `47899967716` `STARTUP_FAILURE` (0 jobs); final E0 commit pending hosted CI | `BLOCKED` (pending final-candidate 3-OS CI) |
 | `M2-G21` | Independent qualification | Handoff in `SYLLOG_M2_INDEPENDENT_REVIEW_HANDOFF.md` | `BLOCKED` (awaiting external IQ) |

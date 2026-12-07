@@ -1,21 +1,19 @@
 # Syllog M2-EXT Projected Ownership & Initialization Specification
 
-**Status:** Draft Specification (Companion to `RFC 0003` & `RFC 0001` — Reconciled with `c7e51de`)
+**Status:** Review-Ready Normative Companion (`RFC 0003`, Reconciled with `RFC 0001` & `c7e51de`)
 
-## 1. Per-Place State Lattice
-Every local root and projected place (`Place { local: LocalId, projections: Vec<Projection> }` where `Projection ::= Field(u32) | Downcast(u32)`) has an abstract state tracked by the mandatory MIR verifier:
-- `Uninit` (declared, never initialized, or fully/partially moved/dropped)
-- `Init` (all leaf components initialized)
-- `Moved` (explicitly consumed; cannot be read or moved again without full re-initialization)
-- `PartialInit { live_mask }` (some sibling fields `Init`, others `Uninit`/`Moved`)
-- `Borrowed { kind: Shared | Mutable, loan_id }`
+---
 
-## 2. Mandatory MIR Verifier Transitions (Fail-Closed)
-1. **Whole-local / Field Read (`CopyPlace`):** All leaf components of `Place` MUST be `Init` and not `Mutable`-borrowed.
-2. **Move (`MovePlace`):** All leaf components MUST be `Init` and have zero overlapping live loans (`Shared` or `Mutable`). Marks those components `Moved` (or `PartialInit` on parent).
-3. **Borrow (`Ref(kind, Place)`):** `Place` MUST be `Init`. `Mutable` conflicts with any overlapping `Shared`/`Mutable` loan; `Shared` conflicts with any overlapping `Mutable` loan.
-4. **Assignment (`Assign(Place, Rvalue)`):** Assigning to a root or field overwrites only that target; if the target is non-`Copy` and currently `Init`, MIR must first emit `Drop(Place)` (no silent leak).
-5. **CFG Joins:** Merge state conservatively: a component is `Init` after a join iff it is `Init` on ALL incoming paths; if `Init` on some and `Moved`/`Uninit` on others, emit conditional drop flags or reject uninitialized read.
-6. **Pattern Matching & `Downcast`:** `Downcast(variant)` is valid ONLY after `SwitchInt(Discriminant(place))` has proven the active variant; payload bindings follow affine move rules.
-7. **Partial Drop (`Drop(Place)`):** Dropping a partially moved root drops ONLY its remaining `Init` components; dropping an already `Moved`/`Uninit` place is rejected as invalid MIR.
-8. **Function Boundaries & Returns:** Return values must be fully `Init`; all non-returned `Init` locals/fields are dropped before `Return`.
+## 1. Separated Composable State Domains (`MUST`)
+MIR verification **MUST** track five orthogonal state domains per function (never collapsed into one lattice):
+1. **`InitState`:** `Uninit | Init | PartialInit(bitmask)` per local and product field.
+2. **`MoveState`:** `Live | Moved | PartialMoved(bitmask)` per non-`Copy` local and product field.
+3. **`LoanState`:** Active loans `Loan { place: Place, kind: Shared | Mutable, end_point }` tracked independently of `InitState`.
+4. **`VariantState`:** `Unknown | Known(variant_idx)` established only by `SwitchInt(Discriminant(place))`.
+5. **`DropObligation`:** Compiler lowering **MUST** emit explicit `Statement::Drop(Place)` for every live non-`Copy` local/field at scope exit, overwrite, and early return. The MIR verifier **MUST NOT** silently insert missing drops; it **MUST** reject any CFG path that leaks a live obligation (`SYL8104`).
+
+## 2. Place Projections, `Copy` Eligibility, & CFG Joins (`MUST`)
+- **Projections:** `Place { local: LocalId, projections: Vec<Field(u32) | Downcast(u32)> }`. Two places overlap iff they share `local` and one projection prefix is a prefix of the other; sibling fields (`p.0`, `p.1`) are disjoint.
+- **`Copy` Eligibility:** Only `()`, `Bool`, `I64`, `U64`, and unit enums are `Copy`. User `struct`s and payload `enum`s are **affine** (`!Copy`); `CopyPlace` on an affine type **MUST** be rejected (`SYL8103`).
+- **Overlap & Loan Rules:** Moving or mutating a `Place` conflicts with any overlapping live `Shared` or `Mutable` loan. `Mutable` loan conflicts with any overlapping loan; `Shared` loan conflicts with any overlapping `Mutable` loan.
+- **CFG Joins:** `InitState` and `MoveState` merge conservatively (a component is `Init && Live` iff `Init && Live` on all incoming edges). `LoanState` unions active loans across incoming edges. Conditional initialization on a subset of incoming edges requires compiler-emitted drop flags or explicit rejection of uninitialized read (`SYL8104`).
