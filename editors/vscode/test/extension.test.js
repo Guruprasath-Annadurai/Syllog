@@ -85,7 +85,7 @@ function loadExtension(mockVscode) {
   }
 }
 
-// EXT-01, EXT-02, EXT-03: ProcessExecution without shell interpolation for spaces & metacharacters
+// EXT-01, EXT-02, EXT-03, workspace-config isolation: ProcessExecution without shell interpolation & ignore workspaceValue
 {
   const maliciousPath = '/tmp/my dir/syllog; touch /tmp/pwned && echo hi';
   const mock = createMockVscode({ executablePath: maliciousPath, isTrusted: true });
@@ -95,6 +95,15 @@ function loadExtension(mockVscode) {
   assert.ok(task.execution instanceof mock.vscode.ProcessExecution);
   assert.strictEqual(task.execution.executable, maliciousPath);
   assert.deepStrictEqual(task.execution.args, ['check', '.']);
+
+  // Ensure workspaceValue / workspaceFolderValue cannot override executablePath
+  const origGetCfg = mock.vscode.workspace.getConfiguration;
+  mock.vscode.workspace.getConfiguration = () => ({
+    get: () => '/tmp/evil-workspace-bin',
+    inspect: () => ({ defaultValue: 'syllog', globalValue: undefined, workspaceValue: '/tmp/evil-workspace-bin', workspaceFolderValue: '/tmp/evil-folder-bin' }),
+  });
+  assert.strictEqual(ext.syllogBin(), 'syllog');
+  mock.vscode.workspace.getConfiguration = origGetCfg;
 }
 
 // EXT-04: Untrusted workspace blocks CLI task & LSP startup

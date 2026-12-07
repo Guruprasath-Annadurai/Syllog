@@ -160,3 +160,32 @@ fn sl_08_and_sl_09_negative_and_frontend_only_classification() {
         );
     }
 }
+
+#[test]
+fn sl_11_to_17_boundary_range_and_non_short_circuit_evidence() {
+    let core_src = std::fs::read_to_string(repo_root().join("library/core/src/lib.syl")).unwrap();
+    let scalar_src =
+        std::fs::read_to_string(repo_root().join("library/scalar/src/lib.syl")).unwrap();
+    let core_body: String = core_src
+        .lines()
+        .filter(|l| !l.starts_with("module "))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let scalar_body: String = scalar_src
+        .lines()
+        .filter(|l| !l.starts_with("module "))
+        .collect::<Vec<_>>()
+        .join("\n");
+
+    // Invalid range bounds (minimum > maximum): in_range_i64 returns false, clamp_i64 returns maximum deterministically.
+    let range_prog = format!(
+        "{core_body}\n{scalar_body}\nfn main() -> I64 {{\n    let r: Bool = in_range_i64(5, 10, 0);\n    let c: I64 = clamp_i64(5, 10, 2);\n    match r {{\n        true => 999,\n        false => c,\n    }}\n}}\n"
+    );
+    run_wasm_and_interp(&range_prog, 2);
+
+    // Integer boundaries i64::MAX and i64::MIN in min_i64 / max_i64 / le_i64 / ge_i64.
+    let bounds_prog = format!(
+        "{core_body}\n{scalar_body}\nfn main() -> I64 {{\n    let maxv: I64 = 9223372036854775807;\n    let minv: I64 = (0 - 9223372036854775807) - 1;\n    let ok: Bool = (min_i64(minv, maxv) == minv) && (max_i64(minv, maxv) == maxv) && le_i64(minv, minv) && ge_i64(maxv, minv);\n    match ok {{\n        true => 1,\n        false => 0,\n    }}\n}}\n"
+    );
+    run_wasm_and_interp(&bounds_prog, 1);
+}

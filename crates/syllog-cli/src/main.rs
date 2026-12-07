@@ -299,7 +299,18 @@ fn execute_fmt(args: &mut impl Iterator<Item = String>) -> anyhow::Result<ExitCo
         if path.is_file() {
             files.push(path);
         } else {
-            files.extend(syllog_workspace::collect_syl_sources(&path)?);
+            for candidate in syllog_workspace::collect_syl_sources(&path)? {
+                let rel = candidate.strip_prefix(&path).unwrap_or(&candidate);
+                let is_excluded = rel.components().any(|c| {
+                    matches!(
+                        c.as_os_str().to_str(),
+                        Some("vendor" | ".syllog" | ".git" | "target")
+                    )
+                });
+                if !is_excluded {
+                    files.push(candidate);
+                }
+            }
         }
     }
     files.sort();

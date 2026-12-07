@@ -68,6 +68,8 @@ pub struct DevStats {
     pub total_builds: u64,
     /// Builds executed per target.
     pub by_target: BTreeMap<String, u64>,
+    /// Currently valid ready artifacts by target; cleared on build or dependency failure.
+    pub current_artifacts: BTreeMap<String, ArtifactId>,
 }
 
 /// Development service startup or runtime failure.
@@ -245,12 +247,31 @@ async fn build_target(
                     target: target.name.clone(),
                     digest: compilation.artifact_digest,
                 };
+                {
+                    let mut current = stats
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    current
+                        .current_artifacts
+                        .insert(target.name.clone(), artifact.clone());
+                }
                 if sender.send(DevEvent::Ready(artifact)).await.is_err() {
                     return false;
                 }
+            } else {
+                let mut current = stats
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                current.current_artifacts.remove(&target.name);
             }
         }
         Err(error) => {
+            {
+                let mut current = stats
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                current.current_artifacts.remove(&target.name);
+            }
             let report = EditorReport {
                 schema_version: 1,
                 success: false,

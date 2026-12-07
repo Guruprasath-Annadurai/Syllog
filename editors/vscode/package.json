@@ -61,6 +61,7 @@
       "properties": {
         "syllog.executablePath": {
           "type": "string",
+          "scope": "application",
           "default": "syllog",
           "description": "Path to the syllog CLI binary."
         }

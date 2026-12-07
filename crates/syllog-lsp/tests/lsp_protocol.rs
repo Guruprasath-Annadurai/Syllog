@@ -1,6 +1,6 @@
 //! Protocol, diagnostics, navigation, formatting, cancellation, and UTF-16 tests for syllog-lsp.
 
-use std::io::Cursor;
+use std::io::Write as _;
 
 use serde_json::{Value, json};
 use syllog_lsp::{LanguageServer, path_to_uri};
@@ -12,6 +12,28 @@ fn frame(msg: &Value) -> Vec<u8> {
         .into_iter()
         .chain(body)
         .collect()
+}
+
+fn read_one_frame<R: std::io::BufRead>(reader: &mut R) -> Option<Value> {
+    let mut content_length: Option<usize> = None;
+    loop {
+        let mut line = String::new();
+        let n = reader.read_line(&mut line).ok()?;
+        if n == 0 {
+            return None;
+        }
+        let trimmed = line.trim_end_matches(['\r', '\n']);
+        if trimmed.is_empty() {
+            break;
+        }
+        if let Some(val) = trimmed.strip_prefix("Content-Length:") {
+            content_length = val.trim().parse().ok();
+        }
+    }
+    let len = content_length?;
+    let mut buf = vec![0_u8; len];
+    reader.read_exact(&mut buf).ok()?;
+    serde_json::from_slice(&buf).ok()
 }
 
 fn parse_frames(raw: &[u8]) -> Vec<Value> {
@@ -47,63 +69,101 @@ fn lsp_full_lifecycle_diagnostics_navigation_formatting_and_cancel() {
     std::fs::write(&file_path, bad_src).unwrap();
     let uri = path_to_uri(&file_path);
 
-    let mut input = Vec::new();
-    input.extend(frame(
-        &json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {} }),
-    ));
-    input.extend(frame(&json!({
-        "jsonrpc": "2.0",
-        "method": "textDocument/didOpen",
-        "params": { "textDocument": { "uri": uri, "languageId": "syllog", "version": 1, "text": bad_src } }
-    })));
-    input.extend(frame(&json!({
+    let (mut client_read_pipe, server_write_pipe) = std::io::pipe().unwrap();
+    let (server_read_pipe, mut client_write_pipe) = std::io::pipe().unwrap();
+
+    let server_handle = std::thread::spawn(move || {
+        let mut reader = std::io::BufReader::new(server_read_pipe);
+        let mut writer = server_write_pipe;
+        LanguageServer::new()
+            .serve_stream(&mut reader, &mut writer)
+            .unwrap();
+    });
+
+    client_write_pipe
+        .write_all(&frame(
+            &json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {} }),
+        ))
+        .unwrap();
+    client_write_pipe
+        .write_all(&frame(&json!({
+            "jsonrpc": "2.0",
+            "method": "textDocument/didOpen",
+            "params": { "textDocument": { "uri": uri, "languageId": "syllog", "version": 1, "text": bad_src } }
+        })))
+        .unwrap();
+    client_write_pipe.flush().unwrap();
+
+    // Wait for initial diagnostics from didOpen before sending didChange (which supersedes it).
+    let mut messages = Vec::new();
+    let mut reader_buf = std::io::BufReader::new(&mut client_read_pipe);
+    while messages
+        .iter()
+        .filter(|m: &&Value| m["method"] == "textDocument/publishDiagnostics")
+        .count()
+        < 1
+    {
+        messages.push(read_one_frame(&mut reader_buf).unwrap());
+    }
+
+    let mut batch = Vec::new();
+    batch.extend(frame(&json!({
         "jsonrpc": "2.0",
         "id": 2,
         "method": "textDocument/hover",
         "params": { "textDocument": { "uri": uri }, "position": { "line": 2, "character": 21 } }
     })));
-    input.extend(frame(&json!({
+    batch.extend(frame(&json!({
         "jsonrpc": "2.0",
         "id": 3,
         "method": "textDocument/definition",
         "params": { "textDocument": { "uri": uri }, "position": { "line": 2, "character": 21 } }
     })));
-    input.extend(frame(&json!({
+    batch.extend(frame(&json!({
         "jsonrpc": "2.0",
         "id": 4,
         "method": "textDocument/documentSymbol",
         "params": { "textDocument": { "uri": uri } }
     })));
-    input.extend(frame(&json!({
+    batch.extend(frame(&json!({
         "jsonrpc": "2.0",
         "id": 5,
         "method": "workspace/symbol",
         "params": { "query": "help" }
     })));
-    input.extend(frame(&json!({
+    batch.extend(frame(&json!({
         "jsonrpc": "2.0",
         "id": 6,
         "method": "textDocument/completion",
         "params": { "textDocument": { "uri": uri }, "position": { "line": 2, "character": 20 } }
     })));
-    input.extend(frame(&json!({
+    batch.extend(frame(&json!({
         "jsonrpc": "2.0",
         "id": 7,
         "method": "textDocument/formatting",
         "params": { "textDocument": { "uri": uri } }
     })));
-    input.extend(frame(&json!({
+    batch.extend(frame(&json!({
         "jsonrpc": "2.0",
         "method": "$/cancelRequest",
         "params": { "id": 8 }
     })));
-    input.extend(frame(&json!({
+    batch.extend(frame(&json!({
         "jsonrpc": "2.0",
         "id": 8,
         "method": "textDocument/hover",
         "params": { "textDocument": { "uri": uri }, "position": { "line": 2, "character": 21 } }
     })));
-    input.extend(frame(&json!({
+    client_write_pipe.write_all(&batch).unwrap();
+    client_write_pipe.flush().unwrap();
+
+    // Wait for responses to requests 2..8 before sending didChange (version 2).
+    while !messages.iter().any(|m| m["id"] == 7) || !messages.iter().any(|m| m["id"] == 8) {
+        messages.push(read_one_frame(&mut reader_buf).unwrap());
+    }
+
+    let mut tail = Vec::new();
+    tail.extend(frame(&json!({
         "jsonrpc": "2.0",
         "method": "textDocument/didChange",
         "params": {
@@ -111,18 +171,18 @@ fn lsp_full_lifecycle_diagnostics_navigation_formatting_and_cancel() {
             "contentChanges": [{ "text": "fn helper(x: I64) -> I64 { x + 1 }\nfn main() -> I64 { helper(41) }\n" }]
         }
     })));
-    input.extend(frame(
+    tail.extend(frame(
         &json!({ "jsonrpc": "2.0", "id": 9, "method": "shutdown" }),
     ));
-    input.extend(frame(&json!({ "jsonrpc": "2.0", "method": "exit" })));
+    tail.extend(frame(&json!({ "jsonrpc": "2.0", "method": "exit" })));
+    client_write_pipe.write_all(&tail).unwrap();
+    client_write_pipe.flush().unwrap();
+    drop(client_write_pipe);
 
-    let mut reader = Cursor::new(input);
-    let mut output = Vec::new();
-    LanguageServer::new()
-        .serve_stream(&mut reader, &mut output)
-        .unwrap();
-
-    let messages = parse_frames(&output);
+    while let Some(msg) = read_one_frame(&mut reader_buf) {
+        messages.push(msg);
+    }
+    server_handle.join().unwrap();
     let init = messages.iter().find(|m| m["id"] == 1).unwrap();
     assert_eq!(init["result"]["capabilities"]["hoverProvider"], true);
     assert_eq!(

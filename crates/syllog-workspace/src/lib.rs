@@ -269,9 +269,30 @@ pub fn target_watched_files(project: &Project, target: &Target) -> anyhow::Resul
     if lockfile_path.is_file() {
         files.push(lockfile_path);
     }
+    files.extend(locked_dependency_archive_paths(project));
     files.sort();
     files.dedup();
     Ok(files)
+}
+
+fn locked_dependency_archive_paths(project: &Project) -> Vec<PathBuf> {
+    if project.manifest.dependencies.is_empty() {
+        return Vec::new();
+    }
+    let Ok(resolution) = read_lockfile(&project.root.join("Syllog.lock")) else {
+        return Vec::new();
+    };
+    let vendor = project.root.join("vendor");
+    let cache = ContentAddressedCache::new(project.root.join(".syllog/cache"));
+    let mut paths = Vec::with_capacity(resolution.packages.len());
+    for package in &resolution.packages {
+        if vendor.is_dir() {
+            paths.push(vendor_package_root(&vendor, package).join(".syllog-package"));
+        } else if let Ok(cache_path) = cache.path_for(&package.checksum) {
+            paths.push(cache_path);
+        }
+    }
+    paths
 }
 
 const MAX_SOURCE_FILES: usize = 1024;
@@ -438,7 +459,11 @@ pub fn target_fingerprint(project: &Project, target: &Target) -> anyhow::Result<
         hasher.update(rel.as_bytes());
         hasher.update([0]);
         if let Ok(bytes) = fs::read(&file) {
+            hasher.update([1]);
+            hasher.update((bytes.len() as u64).to_le_bytes());
             hasher.update(bytes);
+        } else {
+            hasher.update([0]);
         }
         hasher.update([0xff]);
     }
@@ -920,6 +945,17 @@ fn compute_target_digest(
     for dep in dependency_files {
         hasher.update(dep.as_bytes());
         hasher.update([0]);
+    }
+    for archive_path in locked_dependency_archive_paths(project) {
+        let rel = relative_display(&project.root, &archive_path);
+        hasher.update(rel.as_bytes());
+        hasher.update([0]);
+        if let Ok(bytes) = fs::read(&archive_path) {
+            hasher.update([1]);
+            hasher.update(Sha256::digest(bytes));
+        } else {
+            hasher.update([0]);
+        }
     }
     format!("{:x}", hasher.finalize())
 }

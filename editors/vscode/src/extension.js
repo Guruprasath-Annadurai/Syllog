@@ -11,7 +11,14 @@ let buffer = Buffer.alloc(0);
 let diagCollection = null;
 
 function syllogBin() {
-  const configured = vscode.workspace.getConfiguration('syllog').get('executablePath', 'syllog');
+  const cfg = vscode.workspace.getConfiguration('syllog');
+  let configured = 'syllog';
+  if (typeof cfg.inspect === 'function') {
+    const inspected = cfg.inspect('executablePath');
+    configured = (inspected && (inspected.globalValue ?? inspected.defaultValue)) || 'syllog';
+  } else {
+    configured = cfg.get('executablePath', 'syllog');
+  }
   if (typeof configured !== 'string' || configured.trim().length === 0 || configured.includes('\0')) {
     return 'syllog';
   }
@@ -36,7 +43,7 @@ function sendRpc(msg) {
   lspProc.stdin.write(Buffer.concat([header, body]));
 }
 
-function requestRpc(method, params) {
+function requestRpc(method, params, cancelToken) {
   if (!lspProc || !lspProc.stdin || !lspProc.stdin.writable) {
     return Promise.reject(new Error('Syllog language server is not running'));
   }
@@ -46,6 +53,11 @@ function requestRpc(method, params) {
   const id = nextId++;
   return new Promise((resolve, reject) => {
     pending.set(id, { resolve, reject });
+    if (cancelToken && typeof cancelToken.onCancellationRequested === 'function') {
+      cancelToken.onCancellationRequested(() => {
+        sendRpc({ jsonrpc: '2.0', method: '$/cancelRequest', params: { id } });
+      });
+    }
     sendRpc({ jsonrpc: '2.0', id, method, params });
   });
 }
@@ -90,7 +102,11 @@ function handleData(chunk) {
     if (payload.id !== undefined && pending.has(payload.id)) {
       const entry = pending.get(payload.id);
       pending.delete(payload.id);
-      entry.resolve(payload.result);
+      if (payload.error) {
+        entry.reject(new Error(payload.error.message || 'LSP request failed'));
+      } else {
+        entry.resolve(payload.result);
+      }
     } else if (payload.method === 'textDocument/publishDiagnostics' && diagCollection && payload.params) {
       const uri = vscode.Uri.parse(payload.params.uri);
       const diags = (payload.params.diagnostics || []).map((d) => {
@@ -135,8 +151,30 @@ function startLsp() {
   requestRpc('initialize', { capabilities: {} })
     .then(() => {
       sendRpc({ jsonrpc: '2.0', method: 'initialized', params: {} });
+      syncOpenDocuments();
     })
     .catch(() => {});
+}
+
+function syncOpenDocuments() {
+  const docs = vscode.workspace.textDocuments;
+  if (!Array.isArray(docs)) return;
+  for (const doc of docs) {
+    if (doc.languageId === 'syllog') {
+      sendRpc({
+        jsonrpc: '2.0',
+        method: 'textDocument/didOpen',
+        params: {
+          textDocument: {
+            uri: doc.uri.toString(),
+            languageId: 'syllog',
+            version: doc.version,
+            text: doc.getText(),
+          },
+        },
+      });
+    }
+  }
 }
 
 function runCliTask(args) {
@@ -201,8 +239,8 @@ function activate(context) {
       }
     }),
     vscode.languages.registerDocumentFormattingEditProvider('syllog', {
-      async provideDocumentFormattingEdits(doc) {
-        const edits = await requestRpc('textDocument/formatting', { textDocument: { uri: doc.uri.toString() } });
+      async provideDocumentFormattingEdits(doc, _options, token) {
+        const edits = await requestRpc('textDocument/formatting', { textDocument: { uri: doc.uri.toString() } }, token);
         if (!Array.isArray(edits)) return [];
         return edits.map((e) => vscode.TextEdit.replace(
           new vscode.Range(e.range.start.line, e.range.start.character, e.range.end.line, e.range.end.character),
@@ -211,31 +249,31 @@ function activate(context) {
       }
     }),
     vscode.languages.registerHoverProvider('syllog', {
-      async provideHover(doc, pos) {
+      async provideHover(doc, pos, token) {
         const res = await requestRpc('textDocument/hover', {
           textDocument: { uri: doc.uri.toString() },
           position: { line: pos.line, character: pos.character }
-        });
+        }, token);
         return res && res.contents ? new vscode.Hover(new vscode.MarkdownString(res.contents.value)) : null;
       }
     }),
     vscode.languages.registerDefinitionProvider('syllog', {
-      async provideDefinition(doc, pos) {
+      async provideDefinition(doc, pos, token) {
         const res = await requestRpc('textDocument/definition', {
           textDocument: { uri: doc.uri.toString() },
           position: { line: pos.line, character: pos.character }
-        });
+        }, token);
         if (!res || !res.uri) return null;
         const r = res.range;
         return new vscode.Location(vscode.Uri.parse(res.uri), new vscode.Range(r.start.line, r.start.character, r.end.line, r.end.character));
       }
     }),
     vscode.languages.registerCompletionItemProvider('syllog', {
-      async provideCompletionItems(doc, pos) {
+      async provideCompletionItems(doc, pos, token) {
         const res = await requestRpc('textDocument/completion', {
           textDocument: { uri: doc.uri.toString() },
           position: { line: pos.line, character: pos.character }
-        });
+        }, token);
         if (!Array.isArray(res)) return [];
         return res.map((item) => new vscode.CompletionItem(item.label, item.kind));
       }

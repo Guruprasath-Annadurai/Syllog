@@ -34,8 +34,7 @@ pub fn compare_i64(left: I64, right: I64) -> Ordering {
     }
 }
 
-#[test]
-fn test_core_executable_primitives() -> Bool {
+#[test] fn test_core_executable_primitives() -> Bool {
     let min_ok: Bool = min_i64(3, 7) == 3 && min_i64(0 - 5, 2) == (0 - 5);
     let max_ok: Bool = max_i64(3, 7) == 7 && max_i64(0 - 5, 2) == 2;
     let clamp_ok: Bool = clamp_i64(15, 0, 10) == 10 && clamp_i64(0 - 3, 0, 10) == 0 && clamp_i64(5, 0, 10) == 5;

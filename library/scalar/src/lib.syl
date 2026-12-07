@@ -75,8 +75,7 @@ pub fn assert_true(condition: Bool) -> Bool {
     condition
 }
 
-#[test]
-fn test_scalar_utilities() -> Bool {
+#[test] fn test_scalar_utilities() -> Bool {
     let range_ok: Bool = in_range_i64(5, 0, 10) && bool_not(in_range_i64(11, 0, 10));
     let abs_ok: Bool = abs_i64(0 - 42) == 42 && abs_i64(42) == 42 && abs_i64(0) == 0;
     let sign_ok: Bool = signum_i64(0 - 9) == (0 - 1) && signum_i64(0) == 0 && signum_i64(9) == 1;
