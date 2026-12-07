@@ -13,7 +13,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use syllog_parser::{Ast, Item, Span};
-use syllog_workspace::compile_path_with_overrides;
+use syllog_workspace::compile_path_with_overrides_cancellable;
 
 const MAX_OPEN_DOCUMENTS: usize = 128;
 const MAX_DOCUMENT_BYTES: usize = 2 * 1024 * 1024;
@@ -715,7 +715,12 @@ impl LanguageServer {
         if token.is_cancelled() {
             return;
         }
-        let Ok(compilation) = compile_path_with_overrides(path, &snapshot.documents) else {
+        let Ok(Some(compilation)) = compile_path_with_overrides_cancellable(
+            path,
+            &snapshot.documents,
+            || token.is_cancelled(),
+            |_| {},
+        ) else {
             return;
         };
         if token.is_cancelled() {

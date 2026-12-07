@@ -131,6 +131,29 @@ pub fn compile_path_with_overrides(
     path: &Path,
     overrides: &BTreeMap<PathBuf, String>,
 ) -> anyhow::Result<WorkspaceCompilation> {
+    compile_path_with_overrides_cancellable(path, overrides, || false, |_| {})?
+        .context("compilation unexpectedly cancelled")
+}
+
+/// Compiles a standalone `.syl` file or project with cooperative cancellation checkpoints.
+///
+/// Returns `Ok(None)` if `is_cancelled()` returns `true` at a phase boundary (`discovery`,
+/// `sources_and_deps`, `frontend_compile`, or `mir_lower`).
+///
+/// # Errors
+///
+/// Returns an error if the path cannot be resolved, project discovery fails, or locked
+/// dependencies are missing or invalid.
+pub fn compile_path_with_overrides_cancellable<F, P>(
+    path: &Path,
+    overrides: &BTreeMap<PathBuf, String>,
+    is_cancelled: F,
+    mut on_phase: P,
+) -> anyhow::Result<Option<WorkspaceCompilation>>
+where
+    F: Fn() -> bool,
+    P: FnMut(&str),
+{
     if path.is_file() {
         let canonical = path
             .canonicalize()
@@ -142,14 +165,30 @@ pub fn compile_path_with_overrides(
                 .iter()
                 .find(|target| target.path == canonical)
         {
-            return compile_project_target_with_overrides(&project, target, overrides);
+            return compile_project_target_with_overrides_cancellable(
+                &project,
+                target,
+                overrides,
+                is_cancelled,
+                on_phase,
+            );
         }
-        return compile_standalone_file(&canonical, overrides);
+        on_phase("discovery");
+        if is_cancelled() {
+            return Ok(None);
+        }
+        return compile_standalone_file(&canonical, overrides).map(Some);
     }
 
     let project = syllog_project::discover(path).context("could not discover Syllog project")?;
     let target = select_primary_target(&project)?;
-    compile_project_target_with_overrides(&project, target, overrides)
+    compile_project_target_with_overrides_cancellable(
+        &project,
+        target,
+        overrides,
+        is_cancelled,
+        on_phase,
+    )
 }
 
 /// Compiles a specific [`Target`] inside a [`Project`] using the canonical package pipeline.
@@ -174,14 +213,38 @@ pub fn compile_project_target_with_overrides(
     target: &Target,
     overrides: &BTreeMap<PathBuf, String>,
 ) -> anyhow::Result<WorkspaceCompilation> {
+    compile_project_target_with_overrides_cancellable(project, target, overrides, || false, |_| {})?
+        .context("compilation unexpectedly cancelled")
+}
+
+fn compile_project_target_with_overrides_cancellable<F, P>(
+    project: &Project,
+    target: &Target,
+    overrides: &BTreeMap<PathBuf, String>,
+    is_cancelled: F,
+    mut on_phase: P,
+) -> anyhow::Result<Option<WorkspaceCompilation>>
+where
+    F: Fn() -> bool,
+    P: FnMut(&str),
+{
+    on_phase("discovery");
     let paths = collect_target_syl_sources_with_overrides(project, target, overrides)?;
+    if is_cancelled() {
+        return Ok(None);
+    }
     let has_dependencies = !project.manifest.dependencies.is_empty();
     let watched_files = target_watched_files(project, target)?;
 
     if paths.len() == 1 && !has_dependencies {
+        on_phase("sources_and_deps");
         let file_path = &paths[0];
         let source = read_source_with_override(file_path, overrides)?;
+        if is_cancelled() {
+            return Ok(None);
+        }
         let display_name = relative_display(&project.root, file_path);
+        on_phase("frontend_compile");
         let mut result = compile_single_source(
             &target.name,
             &project.root,
@@ -189,13 +252,20 @@ pub fn compile_project_target_with_overrides(
             &source,
             watched_files,
         );
+        if is_cancelled() {
+            return Ok(None);
+        }
         result.artifact_digest = compute_target_digest(project, target, &result.source_texts, &[]);
-        return Ok(result);
+        return Ok(Some(result));
     }
 
+    on_phase("sources_and_deps");
     let mut source_texts = BTreeMap::new();
     let mut sources = Vec::with_capacity(paths.len());
     for file_path in &paths {
+        if is_cancelled() {
+            return Ok(None);
+        }
         let source = read_source_with_override(file_path, overrides)?;
         let file = relative_display(&project.root, file_path);
         source_texts.insert(file.clone(), source.clone());
@@ -203,6 +273,9 @@ pub fn compile_project_target_with_overrides(
     }
 
     let dependencies = load_locked_dependency_sources(project)?;
+    if is_cancelled() {
+        return Ok(None);
+    }
     for dependency in &dependencies {
         source_texts.insert(dependency.file.clone(), dependency.source.clone());
     }
@@ -210,9 +283,13 @@ pub fn compile_project_target_with_overrides(
     sources.extend(dependencies);
 
     let artifact_digest = compute_target_digest(project, target, &source_texts, &dependency_files);
+    on_phase("frontend_compile");
     let compilation = compile_package_executable(sources);
+    if is_cancelled() {
+        return Ok(None);
+    }
     if !compilation.success() {
-        return Ok(WorkspaceCompilation {
+        return Ok(Some(WorkspaceCompilation {
             target_name: target.name.clone(),
             root: project.root.clone(),
             diagnostics: compilation.diagnostics,
@@ -222,13 +299,17 @@ pub fn compile_project_target_with_overrides(
             mir: None,
             async_frames: Vec::new(),
             capabilities: None,
-        });
+        }));
     }
 
     let Some(hir) = compilation.hir else {
         anyhow::bail!("successful package compilation produces linked HIR");
     };
-    Ok(lower_hir_bundle(
+    on_phase("mir_lower");
+    if is_cancelled() {
+        return Ok(None);
+    }
+    Ok(Some(lower_hir_bundle(
         target.name.clone(),
         project.root.clone(),
         &hir,
@@ -236,7 +317,7 @@ pub fn compile_project_target_with_overrides(
         source_texts,
         watched_files,
         artifact_digest,
-    ))
+    )))
 }
 
 /// Selects the primary executable target (`bin` preferred, else first target).

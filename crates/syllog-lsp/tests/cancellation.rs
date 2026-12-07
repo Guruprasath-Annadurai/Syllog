@@ -393,18 +393,103 @@ fn cancel_06_11_version_superseding_and_did_close_clears_diagnostics() {
 }
 
 #[test]
-fn cancel_real_workload_without_hooks_measures_latency_and_cleanup() {
-    use std::fmt::Write as _;
+fn cancel_active_compiler_phase_via_deterministic_phase_barrier() {
+    use std::sync::Barrier;
+    use syllog_workspace::compile_path_with_overrides_cancellable;
 
     let tmp = tempfile::tempdir().unwrap();
-    let file_path = tmp.path().join("heavy.syl");
-    let mut src = String::new();
-    for i in 0..80 {
-        let _ = writeln!(src, "fn f_{i}(x: I64) -> I64 {{ x + {i} }}");
+    let src_dir = tmp.path().join("src");
+    std::fs::create_dir_all(&src_dir).unwrap();
+    std::fs::write(
+        tmp.path().join("Syllog.toml"),
+        "[package]\nname = \"cancel_pkg\"\nversion = \"0.1.0\"\nedition = \"2026\"\n[[targets]]\nname = \"app\"\nkind = \"bin\"\npath = \"src/main.syl\"\n[dependencies]\n[capabilities]\nprofile = \"none\"\nmax_memory_bytes = 65536\n",
+    )
+    .unwrap();
+    std::fs::write(
+        src_dir.join("helper.syl"),
+        "module helper;\npub fn inc(x: I64) -> I64 { x + 1 }\n",
+    )
+    .unwrap();
+    std::fs::write(
+        src_dir.join("main.syl"),
+        "module main;\nuse helper::inc;\nfn main() -> I64 { inc(41) }\n",
+    )
+    .unwrap();
+
+    let token = syllog_lsp::CancellationToken::new();
+    let entered = Arc::new(Barrier::new(2));
+    let cancelled = Arc::new(Barrier::new(2));
+    let entered_c = Arc::clone(&entered);
+    let cancelled_c = Arc::clone(&cancelled);
+    let token_c = token.clone();
+
+    let path = tmp.path().to_path_buf();
+    let handle = std::thread::spawn(move || {
+        let mut phases = Vec::new();
+        let res = compile_path_with_overrides_cancellable(
+            &path,
+            &std::collections::BTreeMap::new(),
+            || token_c.is_cancelled(),
+            |phase| {
+                phases.push(phase.to_owned());
+                if phase == "sources_and_deps" {
+                    entered_c.wait();
+                    cancelled_c.wait();
+                }
+            },
+        );
+        (res, phases)
+    });
+
+    entered.wait();
+    let t_cancel = Instant::now();
+    token.cancel();
+    cancelled.wait();
+
+    let (res, phases) = handle.join().unwrap();
+    let term_ms = t_cancel.elapsed().as_secs_f64() * 1000.0;
+    assert!(
+        res.unwrap().is_none(),
+        "cancelled compilation must return Ok(None)"
+    );
+    assert_eq!(phases, vec!["discovery", "sources_and_deps"]);
+    eprintln!("COMPILER_PHASE_CANCEL: stopped_after={phases:?} term_ms={term_ms:.3}");
+}
+
+#[test]
+#[allow(clippy::too_many_lines)]
+fn cancel_active_workspace_symbol_and_compiler_workload_measures_latency() {
+    use std::fmt::Write as _;
+    use std::sync::Barrier;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let mut uris = Vec::new();
+    for f in 0..24 {
+        let file_path = tmp.path().join(format!("mod_{f}.syl"));
+        let mut src = String::new();
+        for i in 0..10 {
+            let _ = writeln!(src, "fn f_{f}_{i}(x: I64) -> I64 {{ x + {i} }}");
+        }
+        if f == 0 {
+            src.push_str("fn main() -> I64 { f_0_9(1) }\n");
+        }
+        std::fs::write(&file_path, &src).unwrap();
+        uris.push((path_to_uri(&file_path), src));
     }
-    src.push_str("fn main() -> I64 { f_79(1) }\n");
-    std::fs::write(&file_path, &src).unwrap();
-    let uri = path_to_uri(&file_path);
+
+    let entered = Arc::new(Barrier::new(2));
+    let cancel_sent = Arc::new(Barrier::new(2));
+    let entered_h = Arc::clone(&entered);
+    let cancel_sent_h = Arc::clone(&cancel_sent);
+
+    let hook = Arc::new(
+        move |method: &str, _token: &syllog_lsp::CancellationToken| {
+            if method == "workspace/symbol" {
+                entered_h.wait();
+                cancel_sent_h.wait();
+            }
+        },
+    );
 
     let (client_read, server_write) = std::io::pipe().unwrap();
     let (server_read, mut client_write) = std::io::pipe().unwrap();
@@ -412,33 +497,45 @@ fn cancel_real_workload_without_hooks_measures_latency_and_cleanup() {
     let server_handle = std::thread::spawn(move || {
         let mut reader = BufReader::new(server_read);
         let mut writer = server_write;
-        let mut server = LanguageServer::new();
+        let mut server = LanguageServer::with_config(ServerConfig {
+            worker_count: 2,
+            max_queue_len: 32,
+            max_cancelled_ids: 64,
+        })
+        .with_active_hook(hook);
         server.serve_stream(&mut reader, &mut writer).unwrap();
         assert_eq!(server.in_flight_count(), 0);
     });
 
     let mut reader_buf = BufReader::new(client_read);
-    client_write
-        .write_all(&frame(&json!({
-            "jsonrpc": "2.0",
-            "method": "textDocument/didOpen",
-            "params": { "textDocument": { "uri": uri, "languageId": "syllog", "version": 1, "text": src } }
-        })))
-        .unwrap();
+    for (uri, src) in &uris {
+        client_write
+            .write_all(&frame(&json!({
+                "jsonrpc": "2.0",
+                "method": "textDocument/didOpen",
+                "params": { "textDocument": { "uri": uri, "languageId": "syllog", "version": 1, "text": src } }
+            })))
+            .unwrap();
+    }
     client_write.flush().unwrap();
-    let diag = read_one_frame(&mut reader_buf).unwrap();
-    assert_eq!(diag["method"], "textDocument/publishDiagnostics");
+    for _ in 0..uris.len() {
+        let diag = read_one_frame(&mut reader_buf).unwrap();
+        assert_eq!(diag["method"], "textDocument/publishDiagnostics");
+    }
 
-    // Measure cancellation + unrelated request + shutdown without any artificial hooks
-    let t_req = Instant::now();
+    // Submit workspace/symbol(200) and wait for deterministic proof it entered active execution.
     client_write
         .write_all(&frame(&json!({
             "jsonrpc": "2.0",
             "id": 200,
             "method": "workspace/symbol",
-            "params": { "query": "f_79" }
+            "params": { "query": "f_23" }
         })))
         .unwrap();
+    client_write.flush().unwrap();
+    entered.wait();
+
+    let t_cancel = Instant::now();
     client_write
         .write_all(&frame(&json!({
             "jsonrpc": "2.0",
@@ -446,28 +543,39 @@ fn cancel_real_workload_without_hooks_measures_latency_and_cleanup() {
             "params": { "id": 200 }
         })))
         .unwrap();
+    client_write.flush().unwrap();
+    cancel_sent.wait();
+
+    // Unrelated hover(201) must remain responsive concurrently.
     client_write
         .write_all(&frame(&json!({
             "jsonrpc": "2.0",
             "id": 201,
             "method": "textDocument/hover",
-            "params": { "textDocument": { "uri": uri }, "position": { "line": 80, "character": 20 } }
+            "params": { "textDocument": { "uri": uris[0].0 }, "position": { "line": 10, "character": 20 } }
         })))
         .unwrap();
     client_write.flush().unwrap();
 
     let mut got_200 = false;
     let mut got_201 = false;
+    let mut cancel_term_ms = 0.0;
     while !(got_200 && got_201) {
         let msg = read_one_frame(&mut reader_buf).unwrap();
         if msg["id"] == 200 {
             got_200 = true;
+            cancel_term_ms = t_cancel.elapsed().as_secs_f64() * 1000.0;
+            assert_eq!(
+                msg["error"]["code"], -32800,
+                "cancelled request 200 must return -32800"
+            );
+            assert!(msg.get("result").is_none());
         } else if msg["id"] == 201 {
             got_201 = true;
             assert!(msg.get("result").is_some());
         }
     }
-    let cancel_and_hover_ms = t_req.elapsed().as_secs_f64() * 1000.0;
+    let worker_reclaim_ms = t_cancel.elapsed().as_secs_f64() * 1000.0;
 
     let t_shut = Instant::now();
     client_write
@@ -487,8 +595,8 @@ fn cancel_real_workload_without_hooks_measures_latency_and_cleanup() {
     let shutdown_ms = t_shut.elapsed().as_secs_f64() * 1000.0;
 
     eprintln!(
-        "LSP_REAL_WORKLOAD: cancel_plus_hover_ms={cancel_and_hover_ms:.2} shutdown_ms={shutdown_ms:.2}"
+        "LSP_ACTIVE_CANCEL: cancel_term_ms={cancel_term_ms:.3} worker_reclaim_ms={worker_reclaim_ms:.3} shutdown_ms={shutdown_ms:.3}"
     );
-    assert!(cancel_and_hover_ms < 2000.0);
+    assert!(cancel_term_ms < 1000.0);
     assert!(shutdown_ms < 1000.0);
 }

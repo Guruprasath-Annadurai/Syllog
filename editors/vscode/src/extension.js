@@ -9,6 +9,7 @@ let nextId = 1;
 const pending = new Map();
 let buffer = Buffer.alloc(0);
 let diagCollection = null;
+let activeSubscriptions = [];
 
 function syllogBin() {
   const cfg = vscode.workspace.getConfiguration('syllog');
@@ -197,6 +198,7 @@ function runCliTask(args) {
 }
 
 function activate(context) {
+  activeSubscriptions = context.subscriptions;
   diagCollection = vscode.languages.createDiagnosticCollection('syllog');
   context.subscriptions.push(diagCollection);
 
@@ -283,15 +285,34 @@ function activate(context) {
     vscode.commands.registerCommand('syllog.testProject', () => runCliTask(['test'])),
     vscode.commands.registerCommand('syllog.formatDocument', () => vscode.commands.executeCommand('editor.action.formatDocument'))
   );
+
+  return {
+    deactivate,
+    _test: {
+      pendingCount: () => pending.size,
+      hasProc: () => lspProc !== null,
+      bufferLen: () => buffer.length,
+      requestRpc,
+    },
+  };
 }
 
 function deactivate() {
   rejectAllPending('Extension deactivated');
+  buffer = Buffer.alloc(0);
   if (lspProc) {
-    sendRpc({ jsonrpc: '2.0', method: 'exit', params: {} });
-    lspProc.kill();
+    const proc = lspProc;
     lspProc = null;
+    if (proc.stdout) proc.stdout.removeAllListeners();
+    sendRpc({ jsonrpc: '2.0', method: 'exit', params: {} });
+    proc.kill();
   }
+  for (const sub of activeSubscriptions) {
+    if (sub && typeof sub.dispose === 'function') {
+      sub.dispose();
+    }
+  }
+  activeSubscriptions = [];
 }
 
 module.exports = { activate, deactivate, runCliTask, syllogBin, handleData };
