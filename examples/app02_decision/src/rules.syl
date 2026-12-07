@@ -1,0 +1,25 @@
+module rules;
+
+pub enum RiskTier {
+    low,
+    medium,
+    high,
+}
+
+pub fn classify_score(score: I64) -> RiskTier {
+    match score < 50 {
+        true => RiskTier::high,
+        false => match score < 80 {
+            true => RiskTier::medium,
+            false => RiskTier::low,
+        },
+    }
+}
+
+pub fn tier_weight(tier: RiskTier) -> I64 {
+    match tier {
+        RiskTier::low => 1,
+        RiskTier::medium => 2,
+        RiskTier::high => 3,
+    }
+}

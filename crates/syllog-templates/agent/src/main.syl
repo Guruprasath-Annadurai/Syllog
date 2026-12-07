@@ -1,5 +1,4 @@
-#[test]
-fn scaffold_smoke() -> Bool {
+#[test] fn scaffold_smoke() -> Bool {
     true
 }
 

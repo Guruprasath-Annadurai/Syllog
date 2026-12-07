@@ -1476,9 +1476,9 @@ dependencies = [
 
 [[package]]
 name = "serde_json"
-version = "1.0.151"
+version = "1.0.157"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c841b55ecdae098c80dcae9cf767f6f8a0c2cdb3416bbef72181df4d0fe73f14"
+checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
 dependencies = [
  "itoa",
  "memchr",
@@ -1620,8 +1620,10 @@ dependencies = [
  "syllog-codegen-wasm",
  "syllog-compiler",
  "syllog-dev-server",
+ "syllog-fmt",
  "syllog-interpreter",
  "syllog-ir",
+ "syllog-lsp",
  "syllog-package",
  "syllog-parser",
  "syllog-project",
@@ -1631,6 +1633,7 @@ dependencies = [
  "syllog-registry-client",
  "syllog-runtime",
  "syllog-semantic",
+ "syllog-workspace",
  "tempfile",
  "tokio",
  "toml_edit",
@@ -1678,9 +1681,19 @@ dependencies = [
  "sha2 0.10.9",
  "syllog-compiler",
  "syllog-project",
+ "syllog-workspace",
  "tempfile",
  "thiserror",
  "tokio",
+]
+
+[[package]]
+name = "syllog-fmt"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "syllog-parser",
+ "thiserror",
 ]
 
 [[package]]
@@ -1700,6 +1713,20 @@ name = "syllog-ir"
 version = "0.1.0"
 dependencies = [
  "serde",
+]
+
+[[package]]
+name = "syllog-lsp"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "serde",
+ "serde_json",
+ "syllog-compiler",
+ "syllog-fmt",
+ "syllog-parser",
+ "syllog-workspace",
+ "tempfile",
 ]
 
 [[package]]
@@ -1851,6 +1878,23 @@ dependencies = [
  "syllog-parser",
  "syllog-project",
  "syllog-runtime",
+ "tempfile",
+]
+
+[[package]]
+name = "syllog-workspace"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "semver",
+ "serde",
+ "sha2 0.10.9",
+ "syllog-compiler",
+ "syllog-ir",
+ "syllog-package",
+ "syllog-parser",
+ "syllog-project",
+ "syllog-registry-client",
  "tempfile",
 ]
 

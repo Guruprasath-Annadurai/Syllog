@@ -5,8 +5,10 @@ members = [
     "crates/syllog-codegen-wasm",
     "crates/syllog-compiler",
     "crates/syllog-dev-server",
+    "crates/syllog-fmt",
     "crates/syllog-ir",
     "crates/syllog-interpreter",
+    "crates/syllog-lsp",
     "crates/syllog-parser",
     "crates/syllog-package",
     "crates/syllog-project",
@@ -18,6 +20,7 @@ members = [
     "crates/syllog-runtime",
     "crates/syllog-semantic",
     "crates/syllog-spec-tests",
+    "crates/syllog-workspace",
     "tests/provider-contract",
 ]
 

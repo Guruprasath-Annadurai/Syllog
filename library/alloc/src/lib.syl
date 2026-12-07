@@ -9,7 +9,7 @@ pub enum ReserveError {
     capacity_exceeded,
 }
 
-pub fn checked_capacity(requested: U64, maximum: U64) -> Result<U64, ReserveError> {
+pub fn checked_capacity(requested: U64, maximum: U64) -> Result < U64, ReserveError > {
     match requested <= maximum {
         true => Result::ok(requested),
         false => Result::err(ReserveError::capacity_exceeded),

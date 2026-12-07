@@ -1,0 +1,90 @@
+module scalar;
+
+pub enum SignClass {
+    negative,
+    zero,
+    positive,
+}
+
+pub fn bool_not(value: Bool) -> Bool {
+    match value {
+        true => false,
+        false => true,
+    }
+}
+
+pub fn bool_xor(left: Bool, right: Bool) -> Bool {
+    match left == right {
+        true => false,
+        false => true,
+    }
+}
+
+pub fn bool_implies(premise: Bool, conclusion: Bool) -> Bool {
+    bool_not(premise) || conclusion
+}
+
+pub fn le_i64(left: I64, right: I64) -> Bool {
+    left < right || left == right
+}
+
+pub fn ge_i64(left: I64, right: I64) -> Bool {
+    right < left || left == right
+}
+
+pub fn in_range_i64(value: I64, minimum: I64, maximum: I64) -> Bool {
+    le_i64(minimum, value) && le_i64(value, maximum)
+}
+
+pub fn abs_i64(value: I64) -> I64 {
+    match value < 0 {
+        true => 0 - value,
+        false => value,
+    }
+}
+
+pub fn signum_i64(value: I64) -> I64 {
+    match value < 0 {
+        true => 0 - 1,
+        false => match 0 < value {
+            true => 1,
+            false => 0,
+        },
+    }
+}
+
+pub fn classify_sign(value: I64) -> SignClass {
+    match value < 0 {
+        true => SignClass::negative,
+        false => match 0 < value {
+            true => SignClass::positive,
+            false => SignClass::zero,
+        },
+    }
+}
+
+pub fn add_would_overflow_positive(left: I64, right: I64, max_limit: I64) -> Bool {
+    (0 < left) && (0 < right) && ((max_limit - left) < right)
+}
+
+pub fn assert_eq_i64(actual: I64, expected: I64) -> Bool {
+    actual == expected
+}
+
+pub fn assert_true(condition: Bool) -> Bool {
+    condition
+}
+
+#[test] fn test_scalar_utilities() -> Bool {
+    let range_ok: Bool = in_range_i64(5, 0, 10) && bool_not(in_range_i64(11, 0, 10));
+    let abs_ok: Bool = abs_i64(0 - 42) == 42 && abs_i64(42) == 42 && abs_i64(0) == 0;
+    let sign_ok: Bool = signum_i64(0 - 9) == (0 - 1) && signum_i64(0) == 0 && signum_i64(9) == 1;
+    let cls_ok: Bool = match classify_sign(0) {
+        SignClass::zero => true,
+        SignClass::negative => false,
+        SignClass::positive => false,
+    };
+    let bool_ok: Bool = bool_xor(true, false) && bool_not(bool_xor(true, true)) && bool_implies(false, false);
+    let ovf_ok: Bool = add_would_overflow_positive(90, 20, 100) && bool_not(add_would_overflow_positive(40, 20, 100));
+    range_ok && abs_ok && sign_ok && cls_ok && bool_ok && ovf_ok && assert_eq_i64(1, 1) && assert_true(true)
+}

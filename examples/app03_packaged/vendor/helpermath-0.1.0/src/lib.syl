@@ -1,0 +1,5 @@
+module helpermath;
+
+pub fn add_scaled(base: I64, value: I64, factor: I64) -> I64 {
+    base + (value * factor)
+}

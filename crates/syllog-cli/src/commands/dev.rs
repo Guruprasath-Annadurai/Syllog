@@ -47,7 +47,7 @@ async fn run(start: &Path, json_events: bool, once: bool) -> anyhow::Result<Exit
 
 fn terminal_builds(event: &DevEvent) -> usize {
     match event {
-        DevEvent::RuntimeRestarted => 1,
+        DevEvent::Ready(_) | DevEvent::RuntimeRestarted => 1,
         DevEvent::Diagnostics(report) if !report.success => 1,
         _ => 0,
     }

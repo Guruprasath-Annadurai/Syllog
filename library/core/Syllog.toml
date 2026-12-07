@@ -10,4 +10,4 @@ path = "src/lib.syl"
 
 [capabilities]
 profile = "none"
-max_memory_bytes = 0
+max_memory_bytes = 65536

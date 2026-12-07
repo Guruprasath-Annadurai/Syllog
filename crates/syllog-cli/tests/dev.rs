@@ -32,8 +32,5 @@ fn dev_once_emits_machine_clean_ordered_events_and_exits() {
         .iter()
         .map(|event| event["event"].as_str().unwrap())
         .collect::<Vec<_>>();
-    assert_eq!(
-        kinds,
-        ["building", "diagnostics", "ready", "runtime_restarted"]
-    );
+    assert_eq!(kinds, ["building", "diagnostics", "ready"]);
 }

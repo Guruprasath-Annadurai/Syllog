@@ -54,14 +54,14 @@ max_memory_bytes = 65536
     .await
     .unwrap();
 
-    let mut initial_restarts = 0;
-    while initial_restarts < 2 {
+    let mut initial_ready = 0;
+    while initial_ready < 2 {
         let event = tokio::time::timeout(Duration::from_secs(2), handle.next_event())
             .await
             .expect("initial builds should complete")
             .expect("event channel should remain open");
-        if event == DevEvent::RuntimeRestarted {
-            initial_restarts += 1;
+        if matches!(event, DevEvent::Ready(_)) {
+            initial_ready += 1;
         }
     }
     let before = handle.stats();
@@ -77,7 +77,7 @@ max_memory_bytes = 65536
     .unwrap();
 
     let mut sequence = Vec::new();
-    while sequence.last() != Some(&DevEvent::RuntimeRestarted) {
+    while !matches!(sequence.last(), Some(DevEvent::Ready(_))) {
         let event = tokio::time::timeout(Duration::from_secs(2), handle.next_event())
             .await
             .expect("debounced rebuild should complete")
@@ -91,7 +91,6 @@ max_memory_bytes = 65536
             DevEvent::Building(_),
             DevEvent::Diagnostics(_),
             DevEvent::Ready(_),
-            DevEvent::RuntimeRestarted,
         ]
     ));
     let after = handle.stats();

@@ -1,0 +1,15 @@
+format = 1
+
+[[packages]]
+name = "helpermath"
+version = "0.1.0"
+checksum = "e7a76fac229e56aab83f62ecb396ead07377f6a2175ca2c013aecee227574f99"
+
+[packages.dependencies]
+
+[[packages]]
+name = "syllog-core"
+version = "0.1.0"
+checksum = "ec298ef800f63adee34eca95c74624766cc4a65eba85533a7a6be03705a67032"
+
+[packages.dependencies]

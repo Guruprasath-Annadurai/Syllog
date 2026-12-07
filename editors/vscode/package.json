@@ -1,0 +1,71 @@
+{
+  "name": "syllog-lang",
+  "displayName": "Syllog Language (Local Dev)",
+  "description": "Syntax highlighting, formatting, diagnostics, and LSP support for Syllog (.syl)",
+  "version": "0.1.0",
+  "publisher": "syllog-dev",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Formatters",
+    "Linters"
+  ],
+  "activationEvents": [
+    "onLanguage:syllog",
+    "workspaceContains:Syllog.toml"
+  ],
+  "main": "./src/extension.js",
+  "contributes": {
+    "languages": [
+      {
+        "id": "syllog",
+        "aliases": [
+          "Syllog",
+          "syllog"
+        ],
+        "extensions": [
+          ".syl"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "syllog",
+        "scopeName": "source.syllog",
+        "path": "./syntaxes/syllog.tmLanguage.json"
+      }
+    ],
+    "commands": [
+      {
+        "command": "syllog.checkProject",
+        "title": "Syllog: Check Project"
+      },
+      {
+        "command": "syllog.runProject",
+        "title": "Syllog: Run Project"
+      },
+      {
+        "command": "syllog.testProject",
+        "title": "Syllog: Run Tests"
+      },
+      {
+        "command": "syllog.formatDocument",
+        "title": "Syllog: Format Document"
+      }
+    ],
+    "configuration": {
+      "title": "Syllog",
+      "properties": {
+        "syllog.executablePath": {
+          "type": "string",
+          "scope": "application",
+          "default": "syllog",
+          "description": "Path to the syllog CLI binary."
+        }
+      }
+    }
+  }
+}
