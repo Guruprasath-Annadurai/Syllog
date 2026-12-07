@@ -2,11 +2,18 @@
 
 ## Status
 
-Draft — Pending Founder Decision (`SYLLOG-FD-003` / M2-G13).
+Review-Ready Draft (`SYLLOG-FD-004` Direction Approved; 14-day formal RFC review required before Stage E4 admission).
 
 ## Decision
 
-Lower `async fn` into a single-threaded, deterministic cooperative `Future` state-machine (`Poll::Ready(T) | Poll::Pending`) with bounded task queue and fuel-metered `block_on` / `poll`.
+Lower `async fn` into stackless MIR state-machine frames (`AsyncFrame`) executed by a single-threaded, deterministic FIFO cooperative scheduler (`MAX_TASKS = 64`), consuming the enclosing execution's fuel/step budget, enforcing no-borrow-across-await (`SYL2604`), trapping on double-poll, and dropping captured locals cleanly at cancellation checkpoints (`SYLLOG_M2_EXT_ASYNC_SEMANTICS.md`).
+
+### Explicit Exclusions
+- Unbounded OS threads; work-stealing multi-threaded executors; unmetered polling; full structured concurrency beyond M2 scope.
+
+### Acceptance & Dependencies
+- **Stage:** E4 (`ASYX-01`..`ASYX-20`). **Dependencies:** Qualified Stage E1 (`RFC 0003`).
+- **Unresolved Decisions:** (1) `async fn main` auto-`block_on` vs. explicit `block_on` entrypoint.
 
 ## 1. Problem Definition
 `library/async` declares `pub async fn ready(capability: TaskCapability, value: U64) -> U64`, and `syllog-compiler` lowers `async fn` into `AsyncFrame` metadata, but `compile_executable` rejects `async fn` with `SYL9001` because neither the interpreter nor Wasm32 executes state-machine poll loops.

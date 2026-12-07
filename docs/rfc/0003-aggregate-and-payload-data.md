@@ -2,11 +2,18 @@
 
 ## Status
 
-Draft — Pending Founder Decision (`SYLLOG-FD-003` / M2-G13).
+Review-Ready Draft (`SYLLOG-FD-004` Direction Approved; 14-day formal RFC review required before Stage E1 admission).
 
 ## Decision
 
-Adopt fixed-layout, non-recursive product types (`struct`) and tagged-union sum types (`enum` with fixed-size payloads, including `Result<T, E>`) with deterministic value/affine move semantics, lowered via linear-memory stack frames in Wasm32 and `RuntimeValue::Struct`/`Enum` in the interpreter.
+Adopt fixed-layout, non-recursive product types (`struct`) and tagged-union sum types (`enum` with fixed-size payloads, including `Option<T>` and `Result<T, E>`) with monomorphization, zero-initialized padding, checked layout arithmetic (`MAX_AGGREGATE_BYTES = 4096`, `MAX_TYPE_DEPTH = 16`, `MAX_MONO_INSTANTIATIONS = 1024`), linear-memory stack frames in Wasm32, and mandatory projected MIR ownership/partial-drop verification (`SYLLOG_M2_EXT_LAYOUT_SPECIFICATION.md`, `SYLLOG_M2_EXT_OWNERSHIP_SPECIFICATION.md`).
+
+### Explicit Exclusions
+- Recursive by-value types without indirection; stable C FFI ABI guarantees; heap-allocated `Box<T>`.
+
+### Acceptance & Dependencies
+- **Stage:** E1 (`AGX-01`..`AGX-22`). **Dependencies:** `syllog-0.1-core` frozen baseline + `RFC 0001`.
+- **Unresolved Decisions:** (1) Declaration-order vs. size-sorted field packing; (2) Multi-value Wasm returns for `<= 8`-byte aggregates.
 
 ## 1. Problem Definition
 Syllog 0.1's executable profile (`docs/syllog-0.1-executable-profile.md`) only lowers scalar primitives (`I64`, `U64`, `Bool`) and unit enums (`enum Ordering { less, equal, greater }`) to MIR, the interpreter, and Wasm32. Structs (`struct ByteBuffer`, `struct IoCapability`) and payload-bearing enums (`Result<T, E>`, `Option<T>`) are accepted by the parser and semantic front-end (`library/alloc`, `library/io`, `library/provider`) but rejected by `compile_executable`.

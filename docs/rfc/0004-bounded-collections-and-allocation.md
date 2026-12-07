@@ -2,11 +2,18 @@
 
 ## Status
 
-Draft — Pending Founder Decision (`SYLLOG-FD-003` / M2-G13).
+Review-Ready Draft (`SYLLOG-FD-004` Direction Approved; 14-day formal RFC review required before Stage E2 admission).
 
 ## Decision
 
-Adopt a bounded, non-growing fixed-capacity buffer (`BoundedBuf<T, N>` or `ByteBuffer`) backed by a manifest-capped linear-memory arena with explicit bounds-checked `push`/`get`/`len` returning `Result<T, AllocError>`.
+Adopt a bounded, fixed-capacity typed collection family (`ByteBuffer`, `BoundedVec<T>`) backed by a manifest-capped linear-memory arena (`SYLLOG_M2_EXT_RESOURCE_MODEL.md`) with explicit capacity/length representation, checked size/offset multiplication, initialized-element tracking, and `Result<T, ReserveError>` fail-closed allocation.
+
+### Explicit Exclusions
+- Unbounded heap growth; panicking OOM; ambient global `malloc`; unvalidated raw pointers.
+
+### Acceptance & Dependencies
+- **Stage:** E2 (`COL-01`..`COL-20`). **Dependencies:** Qualified Stage E1 (`RFC 0003`).
+- **Unresolved Decisions:** (1) Fixed stack `[T; N]` vs. arena-backed `BoundedVec<T>` first; (2) Arena free-list reuse vs. scoped bump reclamation.
 
 ## 1. Problem Definition
 `library/alloc` defines `ByteBuffer` and `checked_capacity` as frontend-only declarations. M2 standard-library requirements include collections and data processing, which cannot be implemented in pure 0.1 scalar Syllog without fixed-capacity arrays/slices or bounded linear-memory allocation.

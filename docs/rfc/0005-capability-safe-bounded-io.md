@@ -2,11 +2,18 @@
 
 ## Status
 
-Draft — Pending Founder Decision (`SYLLOG-FD-003` / M2-G13).
+Review-Ready Draft (`SYLLOG-FD-004` Direction Approved; 14-day formal RFC review + Security Owner approval required before Stage E3 admission).
 
 ## Decision
 
-Introduce an explicit affine capability token (`IoCapability`) passed to bounded host-call intrinsics (`io_read_bounded`, `io_write_bounded`) returning `Result<U64, IoError>`, gated by `Syllog.toml` `[capabilities]`.
+Enforce default-deny host I/O with unforgeable runtime-issued `IoCapability` handles (`u64` instance-scoped tokens in `CapabilityTable`), explicit `syllog_host::io_read` / `io_write` signatures, checked guest pointer+length validation, per-operation and cumulative byte/op quotas, and strict separation of virtual streams from OS filesystem/network (`SYLLOG_M2_EXT_CAPABILITY_AUTHORITY.md`).
+
+### Explicit Exclusions
+- Ambient filesystem, network, env, or process access; WASI ambient imports; guest-constructed capability literals.
+
+### Acceptance & Dependencies
+- **Stage:** E3 (`IOX-01`..`IOX-20`). **Dependencies:** Qualified Stage E1 (`RFC 0003`) + Stage E2 (`RFC 0004`).
+- **Unresolved Decisions:** (1) Virtual stdio streams only vs. read-only preopened virtual blob handles in E3.
 
 ## 1. Problem Definition
 `library/io` is currently frontend-only (`IoCapability`, `IoError`, `validate_read`). The Wasm runtime (`syllog-runtime`) intentionally provides zero host I/O imports in M0/M1/M2 (`SEC-01`..`SEC-10`).

@@ -21,9 +21,9 @@
 | `M2-G13` | Executable standard library (`SL-01`..`SL-17`) | `library/core` & `library/scalar` Wasm-executable (`stdlib_contracts.rs` 4/4); `alloc`/`io`/`async`/`provider` frontend-only with `RFC-A`..`RFC-D` (`0003`..`0006`) + `SYLLOG_M2_RFC_DECISION_BRIEF.md` | `PARTIAL` (awaiting Founder RFC Decision) |
 | `M2-G14` | Three reference applications | `app01_compute` (`25`, 496B, 1 test), `app02_decision` (`2`, 769B, 1 test), `app03_packaged` (`20`, 1635B, 2 tests, consumes `syllog-core`) | `LOCAL_TEST_PASS` |
 | `M2-G15` | Clean installation and learning | `cargo install --path crates/syllog-cli --locked` on Mac `rustc 1.88.0` (`new`, `check`, `fmt --check`, `build`, `run`, `test`, `inspect`, `dev --once`, `lsp`, `app03_packaged` all PASS) | `LOCAL_TEST_PASS` |
-| `M2-G16` | Security and authority regression | `ProcessExecution`, `isTrusted`, `inspect()` config isolation, tamper/delete/cache invalidation; `cargo deny check` blocked on `serde_json 1.0.151` advisory (`>=1.0.157` requires online `cargo update -p serde_json`) | `PARTIAL` (`serde_json` lock update requires outbound crates.io) |
+| `M2-G16` | Security and authority regression | `ProcessExecution`, `isTrusted`, `inspect()` config isolation, tamper/delete/cache invalidation, `serde_json 1.0.157` (`RUSTSEC-2026-0649`/`0650` cleared), `cargo deny check` PASS | `LOCAL_TEST_PASS` |
 | `M2-G17` | Performance and resource evidence | 5-trial release benchmarks + `ru_maxrss` on Apple M4 (`SYLLOG_M2_PERFORMANCE_REPORT.md`) | `LOCAL_TEST_PASS` |
 | `M2-G18` | M0/M1 conformance preservation | `syllog-spec-tests`, `SEC-01`–`SEC-10`, `RT-01`–`RT-08`, `NET-01`–`NET-06`, `ARITH`, `AGG`, `DISC` | `LOCAL_TEST_PASS` |
-| `M2-G19` | Pinned local canonical verification | `cargo fmt --check`, `clippy -- -D warnings`, `test`, `build`, `extension.test.js` PASS; `cargo deny check` pending `serde_json` update | `PARTIAL` |
-| `M2-G20` | Exact-candidate three-platform CI | Pending push to `antigravity/syllog-m2-developer-ecosystem-mega01` (blocked in sandbox by TLS cert trust) | `BLOCKED` |
+| `M2-G19` | Pinned local canonical verification | `cargo fmt --check`, `clippy -- -D warnings`, `test`, `build`, `cargo deny check`, `scripts/ci.sh`, `extension.test.js`, `qualify_install.sh` | `LOCAL_TEST_PASS` |
+| `M2-G20` | Exact-candidate three-platform CI | GitHub Actions (`ubuntu-latest`, `macos-latest`, `windows-latest`) | Pending final push / CI run |
 | `M2-G21` | Independent qualification | Handoff in `SYLLOG_M2_INDEPENDENT_REVIEW_HANDOFF.md` | `BLOCKED` (awaiting external IQ) |
