@@ -715,10 +715,11 @@ impl LanguageServer {
         if token.is_cancelled() {
             return;
         }
+        let token_for_cancel = token.clone();
         let Ok(Some(compilation)) = compile_path_with_overrides_cancellable(
             path,
             &snapshot.documents,
-            || token.is_cancelled(),
+            move || token_for_cancel.is_cancelled(),
             |_| {},
         ) else {
             return;

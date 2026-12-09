@@ -331,6 +331,235 @@ pub fn compile_executable(file: impl Into<String>, source: &str) -> Compilation 
     compilation
 }
 
+/// Runs the complete target-neutral Syllog 0.1 executable pipeline with
+/// cooperative cancellation checkpoints.
+///
+/// Returns `Ok(None)` if `token.is_cancelled()` returns `true` at a checkpoint.
+/// Returns `Ok(Some(compilation))` on completion or error (errors are in `compilation.diagnostics`).
+#[must_use]
+#[allow(clippy::too_many_lines)]
+pub fn compile_executable_cancellable(
+    file: impl Into<String>,
+    source: &str,
+    token: &CancellationToken,
+) -> Option<Compilation> {
+    let mut compilation = compile_cancellable(file, source, token)?;
+    if !compilation.success() {
+        return Some(compilation);
+    }
+    if token.is_cancelled() {
+        return None;
+    }
+    let file = compilation.file.clone();
+    let (Some(ast), Some(symbols)) = (compilation.ast.as_ref(), compilation.symbols.as_ref())
+    else {
+        compilation.diagnostics.push(internal_pipeline_diagnostic(
+            &file,
+            "successful front-end compilation lost its AST or symbol table",
+        ));
+        return Some(compilation);
+    };
+
+    if token.is_cancelled() {
+        return None;
+    }
+    compilation
+        .completed_phases
+        .push(CompilationPhase::HirLower);
+    let hir = match lower_to_hir(ast, symbols) {
+        Ok(hir) => hir,
+        Err(diagnostics) => {
+            compilation
+                .diagnostics
+                .extend(diagnostics.into_iter().map(|mut diagnostic| {
+                    diagnostic.file.clone_from(&file);
+                    CompilerDiagnostic {
+                        phase: CompilationPhase::HirLower,
+                        diagnostic,
+                    }
+                }));
+            return Some(compilation);
+        }
+    };
+
+    if token.is_cancelled() {
+        return None;
+    }
+    compilation
+        .completed_phases
+        .push(CompilationPhase::AsyncLower);
+    if let Err(error) = lower_async_state_machines(&hir) {
+        let span = async_error_span(&hir, &error);
+        compilation.diagnostics.push(CompilerDiagnostic {
+            phase: CompilationPhase::AsyncLower,
+            diagnostic: Diagnostic {
+                code: "SYL3201".into(),
+                severity: Severity::Error,
+                message: error.to_string(),
+                file: file.clone(),
+                span,
+            },
+        });
+        return Some(compilation);
+    }
+
+    if token.is_cancelled() {
+        return None;
+    }
+    compilation
+        .completed_phases
+        .push(CompilationPhase::ExecutableCheck);
+    let unsupported = validate_executable_subset(&file, &hir);
+    if !unsupported.is_empty() {
+        compilation
+            .diagnostics
+            .extend(
+                unsupported
+                    .into_iter()
+                    .map(|diagnostic| CompilerDiagnostic {
+                        phase: CompilationPhase::ExecutableCheck,
+                        diagnostic,
+                    }),
+            );
+        return Some(compilation);
+    }
+
+    if token.is_cancelled() {
+        return None;
+    }
+    compilation
+        .completed_phases
+        .push(CompilationPhase::MirLower);
+    match lower_to_mir(&hir) {
+        Ok(_) => compilation
+            .completed_phases
+            .push(CompilationPhase::MirVerify),
+        Err(diagnostics) => {
+            compilation
+                .diagnostics
+                .extend(diagnostics.into_iter().map(|mut diagnostic| {
+                    let phase = if diagnostic.code == "SYL3102" {
+                        CompilationPhase::MirVerify
+                    } else {
+                        CompilationPhase::MirLower
+                    };
+                    diagnostic.file.clone_from(&file);
+                    CompilerDiagnostic { phase, diagnostic }
+                }));
+        }
+    }
+    Some(compilation)
+}
+
+/// Runs parsing, configuration validation, resolution, and type checking with
+/// cooperative cancellation checkpoints.
+///
+/// Returns `Ok(None)` if `token.is_cancelled()` returns `true` at a checkpoint.
+/// Returns `Ok(Some(compilation))` on completion or error.
+#[must_use]
+fn compile_cancellable(
+    file: impl Into<String>,
+    source: &str,
+    token: &CancellationToken,
+) -> Option<Compilation> {
+    if token.is_cancelled() {
+        return None;
+    }
+    let file = file.into();
+    let parsed = syllog_parser::check_syl(file.clone(), source);
+    if token.is_cancelled() {
+        return None;
+    }
+    let mut diagnostics: Vec<_> = parsed
+        .diagnostics
+        .into_iter()
+        .map(|diagnostic| CompilerDiagnostic {
+            phase: parser_phase(&diagnostic.code),
+            diagnostic,
+        })
+        .collect();
+
+    let Some(ast) = parsed.ast else {
+        return Some(Compilation {
+            file,
+            ast: None,
+            symbols: None,
+            completed_phases: vec![CompilationPhase::Parse],
+            diagnostics,
+        });
+    };
+    if token.is_cancelled() {
+        return None;
+    }
+
+    let analysis = syllog_semantic::analyze(&file, &ast);
+    if token.is_cancelled() {
+        return None;
+    }
+    diagnostics.extend(
+        analysis
+            .diagnostics
+            .into_iter()
+            .map(|diagnostic| CompilerDiagnostic {
+                phase: semantic_phase(&diagnostic.code),
+                diagnostic,
+            }),
+    );
+    let effect_eligible = diagnostics
+        .iter()
+        .all(|diagnostic| diagnostic.severity != Severity::Error);
+    let mut ran_effects = false;
+    if effect_eligible {
+        if token.is_cancelled() {
+            return None;
+        }
+        match lower_to_hir(&ast, &analysis.symbols) {
+            Ok(hir) => {
+                ran_effects = true;
+                if let Err(effect_errors) = analyze_effects(&hir) {
+                    diagnostics.extend(effect_errors.into_iter().map(|error| CompilerDiagnostic {
+                        phase: CompilationPhase::EffectCheck,
+                        diagnostic: Diagnostic {
+                            code: error.code.into(),
+                            severity: Severity::Error,
+                            message: error.message,
+                            file: file.clone(),
+                            span: error.span,
+                        },
+                    }));
+                }
+            }
+            Err(hir_errors) => diagnostics.extend(hir_errors.into_iter().map(|mut diagnostic| {
+                diagnostic.file.clone_from(&file);
+                CompilerDiagnostic {
+                    phase: CompilationPhase::TypeCheck,
+                    diagnostic,
+                }
+            })),
+        }
+    }
+    if token.is_cancelled() {
+        return None;
+    }
+    let mut completed_phases = vec![
+        CompilationPhase::Parse,
+        CompilationPhase::Validate,
+        CompilationPhase::Resolve,
+        CompilationPhase::TypeCheck,
+        CompilationPhase::Ownership,
+    ];
+    if ran_effects {
+        completed_phases.push(CompilationPhase::EffectCheck);
+    }
+    Some(Compilation {
+        file,
+        ast: Some(ast),
+        symbols: Some(analysis.symbols),
+        completed_phases,
+        diagnostics,
+    })
+}
+
 fn internal_pipeline_diagnostic(file: &str, message: impl Into<String>) -> CompilerDiagnostic {
     CompilerDiagnostic {
         phase: CompilationPhase::HirLower,

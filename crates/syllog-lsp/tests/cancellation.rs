@@ -429,7 +429,7 @@ fn cancel_active_compiler_phase_via_deterministic_phase_barrier() {
         let res = compile_path_with_overrides_cancellable(
             &path,
             &std::collections::BTreeMap::new(),
-            || token_c.is_cancelled(),
+            move || token_c.is_cancelled(),
             |phase| {
                 phases.push(phase.to_owned());
                 if phase == "sources_and_deps" {
@@ -599,4 +599,208 @@ fn cancel_active_workspace_symbol_and_compiler_workload_measures_latency() {
     );
     assert!(cancel_term_ms < 1000.0);
     assert!(shutdown_ms < 1000.0);
+}
+
+#[test]
+fn cancel_package_compilation_at_internal_checkpoints() {
+    use std::sync::Barrier;
+    use syllog_workspace::compile_path_with_overrides_cancellable;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let src_dir = tmp.path().join("src");
+    std::fs::create_dir_all(&src_dir).unwrap();
+    std::fs::write(
+        tmp.path().join("Syllog.toml"),
+        "[package]\nname = \"cancel_pkg\"\nversion = \"0.1.0\"\nedition = \"2026\"\n[[targets]]\nname = \"app\"\nkind = \"bin\"\npath = \"src/main.syl\"\n[dependencies]\n[capabilities]\nprofile = \"none\"\nmax_memory_bytes = 65536\n",
+    )
+    .unwrap();
+    std::fs::write(
+        src_dir.join("helper.syl"),
+        "module helper;\npub fn inc(x: I64) -> I64 { x + 1 }\n",
+    )
+    .unwrap();
+    std::fs::write(
+        src_dir.join("main.syl"),
+        "module main;\nuse helper::inc;\nfn main() -> I64 { inc(41) }\n",
+    )
+    .unwrap();
+
+    let token = syllog_lsp::CancellationToken::new();
+    let entered = Arc::new(Barrier::new(2));
+    let cancelled = Arc::new(Barrier::new(2));
+    let entered_c = Arc::clone(&entered);
+    let cancelled_c = Arc::clone(&cancelled);
+    let token_c = token.clone();
+
+    let path = tmp.path().to_path_buf();
+    let handle = std::thread::spawn(move || {
+        let mut phases = Vec::new();
+        let res = compile_path_with_overrides_cancellable(
+            &path,
+            &std::collections::BTreeMap::new(),
+            move || token_c.is_cancelled(),
+            |phase| {
+                phases.push(phase.to_owned());
+                if phase == "frontend_compile" {
+                    entered_c.wait();
+                    cancelled_c.wait();
+                }
+            },
+        );
+        (res, phases)
+    });
+
+    entered.wait();
+    let t_cancel = Instant::now();
+    token.cancel();
+    cancelled.wait();
+
+    let (res, phases) = handle.join().unwrap();
+    let term_ms = t_cancel.elapsed().as_secs_f64() * 1000.0;
+
+    assert!(
+        res.unwrap().is_none(),
+        "cancelled package compilation must return Ok(None)"
+    );
+    assert!(
+        phases.iter().any(|p| p == "frontend_compile"),
+        "cancellation must reach frontend_compile phase: {phases:?}"
+    );
+    eprintln!("PACKAGE_CANCEL_CHECKPOINTS: stopped_after={phases:?} term_ms={term_ms:.3}");
+}
+
+#[test]
+fn cancel_standalone_compilation_returns_cancelled_outcome() {
+    use std::sync::Barrier;
+    use syllog_workspace::compile_path_with_overrides_cancellable;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let src_path = tmp.path().join("standalone.syl");
+    std::fs::write(&src_path, "fn main() -> I64 { 42 }\n").unwrap();
+
+    let token = syllog_lsp::CancellationToken::new();
+    let entered = Arc::new(Barrier::new(2));
+    let cancelled = Arc::new(Barrier::new(2));
+    let entered_c = Arc::clone(&entered);
+    let cancelled_c = Arc::clone(&cancelled);
+    let token_c = token.clone();
+
+    let path = src_path.clone();
+    let handle = std::thread::spawn(move || {
+        compile_path_with_overrides_cancellable(
+            &path,
+            &std::collections::BTreeMap::new(),
+            move || token_c.is_cancelled(),
+            |phase| {
+                if phase == "frontend_compile" {
+                    entered_c.wait();
+                    cancelled_c.wait();
+                }
+            },
+        )
+    });
+
+    entered.wait();
+    let t_cancel = Instant::now();
+    token.cancel();
+    cancelled.wait();
+
+    let res = handle.join().unwrap();
+    let term_ms = t_cancel.elapsed().as_secs_f64() * 1000.0;
+
+    assert!(
+        res.unwrap().is_none(),
+        "cancelled standalone compilation must return Ok(None)"
+    );
+    eprintln!("STANDALONE_CANCEL: term_ms={term_ms:.3}");
+}
+
+#[test]
+fn cancelled_compilation_returns_ok_none_not_empty_diagnostics() {
+    use syllog_workspace::compile_path_with_overrides_cancellable;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let src_path = tmp.path().join("standalone.syl");
+    std::fs::write(&src_path, "fn main() -> I64 { 42 }\n").unwrap();
+
+    let token = syllog_lsp::CancellationToken::new();
+    token.cancel();
+
+    let res = compile_path_with_overrides_cancellable(
+        &src_path,
+        &std::collections::BTreeMap::new(),
+        move || token.is_cancelled(),
+        |_| {},
+    );
+
+    assert!(
+        res.unwrap().is_none(),
+        "pre-cancelled compilation must return Ok(None), not Ok(Some(WorkspaceCompilation))"
+    );
+}
+
+#[test]
+fn cancellation_during_substantive_compiler_work_stops_further_checkpoints() {
+    use std::sync::Barrier;
+    use syllog_workspace::compile_path_with_overrides_cancellable;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let src_dir = tmp.path().join("src");
+    std::fs::create_dir_all(&src_dir).unwrap();
+    std::fs::write(
+        tmp.path().join("Syllog.toml"),
+        "[package]\nname = \"cancel_pkg\"\nversion = \"0.1.0\"\nedition = \"2026\"\n[[targets]]\nname = \"app\"\nkind = \"bin\"\npath = \"src/main.syl\"\n[dependencies]\n[capabilities]\nprofile = \"none\"\nmax_memory_bytes = 65536\n",
+    )
+    .unwrap();
+    std::fs::write(
+        src_dir.join("helper.syl"),
+        "module helper;\npub fn inc(x: I64) -> I64 { x + 1 }\n",
+    )
+    .unwrap();
+    std::fs::write(
+        src_dir.join("main.syl"),
+        "module main;\nuse helper::inc;\nfn main() -> I64 { inc(41) }\n",
+    )
+    .unwrap();
+
+    let token = syllog_lsp::CancellationToken::new();
+    let entered = Arc::new(Barrier::new(2));
+    let cancelled = Arc::new(Barrier::new(2));
+    let entered_c = Arc::clone(&entered);
+    let cancelled_c = Arc::clone(&cancelled);
+    let token_c = token.clone();
+
+    let path = tmp.path().to_path_buf();
+    let handle = std::thread::spawn(move || {
+        let mut phases = Vec::new();
+        let res = compile_path_with_overrides_cancellable(
+            &path,
+            &std::collections::BTreeMap::new(),
+            move || token_c.is_cancelled(),
+            |phase| {
+                phases.push(phase.to_owned());
+                if phase == "sources_and_deps" {
+                    entered_c.wait();
+                    cancelled_c.wait();
+                }
+            },
+        );
+        (res, phases)
+    });
+
+    entered.wait();
+    token.cancel();
+    cancelled.wait();
+
+    let (res, phases) = handle.join().unwrap();
+
+    assert!(
+        res.unwrap().is_none(),
+        "cancelled compilation must return Ok(None)"
+    );
+    assert!(
+        !phases.iter().any(|p| p == "mir_lower"),
+        "cancellation must stop before mir_lower phase: {phases:?}"
+    );
+    eprintln!("CANCEL_STOPS_FUTURE_WORK: reached={phases:?}");
 }

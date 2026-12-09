@@ -1,8 +1,19 @@
 //! Canonical package-aware compilation authority for Syllog CLI, dev server, and LSP.
 
+#![allow(clippy::too_many_lines)]
+#![allow(dead_code)]
+#![allow(clippy::manual_let_else)]
+#![allow(missing_docs)]
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
+use std::thread;
+use std::time::Duration;
 
 use anyhow::Context;
 use semver::VersionReq;
@@ -12,8 +23,8 @@ use syllog_compiler::hir::HirProgram;
 use syllog_compiler::{
     CancellationToken, CompilationPhase, CompilerDiagnostic, EditorDiagnostic, EditorPosition,
     EditorRange, EditorReport, PackageSource, analyze_effects, compile_executable,
-    compile_package_executable_cancellable, lower_async_state_machines, lower_to_hir, lower_to_mir,
-    render_human,
+    compile_executable_cancellable, compile_package_executable_cancellable,
+    lower_async_state_machines, lower_to_hir, lower_to_mir, render_human,
 };
 use syllog_ir::{AsyncStateMachine, CapabilityManifest, MirProgram};
 use syllog_package::{ContentAddressedCache, LockedPackage, Resolution, read_lockfile};
@@ -152,7 +163,7 @@ pub fn compile_path_with_overrides_cancellable<F, P>(
     mut on_phase: P,
 ) -> anyhow::Result<Option<WorkspaceCompilation>>
 where
-    F: Fn() -> bool + Clone,
+    F: Fn() -> bool + Clone + Send + 'static,
     P: FnMut(&str),
 {
     if path.is_file() {
@@ -178,7 +189,11 @@ where
         if is_cancelled() {
             return Ok(None);
         }
-        return compile_standalone_file(&canonical, overrides).map(Some);
+        match compile_standalone_file_cancellable(&canonical, overrides, is_cancelled, on_phase) {
+            Ok(Some(result)) => return Ok(Some(result)),
+            Ok(None) => return Ok(None),
+            Err(e) => return Err(e),
+        }
     }
 
     let project = syllog_project::discover(path).context("could not discover Syllog project")?;
@@ -226,9 +241,10 @@ fn compile_project_target_with_overrides_cancellable<F, P>(
     mut on_phase: P,
 ) -> anyhow::Result<Option<WorkspaceCompilation>>
 where
-    F: Fn() -> bool + Clone,
+    F: Fn() -> bool + Clone + Send + 'static,
     P: FnMut(&str),
 {
+    #[allow(clippy::too_many_lines)]
     on_phase("discovery");
     let paths = collect_target_syl_sources_with_overrides(project, target, overrides)?;
     if is_cancelled() {
@@ -246,13 +262,33 @@ where
         }
         let display_name = relative_display(&project.root, file_path);
         on_phase("frontend_compile");
-        let mut result = compile_single_source(
+        let cancel_token = CancellationToken::new();
+        let is_cancelled_clone = is_cancelled.clone();
+        let stop_polling = Arc::new(AtomicBool::new(false));
+        let stop_polling_clone = stop_polling.clone();
+        let cancel_token_for_poll = cancel_token.clone();
+        let polling_handle = thread::spawn(move || {
+            while !stop_polling_clone.load(Ordering::Acquire) {
+                if is_cancelled_clone() {
+                    cancel_token_for_poll.cancel();
+                    break;
+                }
+                thread::sleep(Duration::from_millis(5));
+            }
+        });
+
+        let mut result = compile_single_source_cancellable(
             &target.name,
             &project.root,
             &display_name,
             &source,
             watched_files,
+            &cancel_token,
         );
+
+        stop_polling.store(true, Ordering::Release);
+        polling_handle.join().ok();
+
         if is_cancelled() {
             return Ok(None);
         }
@@ -287,16 +323,34 @@ where
     on_phase("frontend_compile");
     let cancel_token = CancellationToken::new();
     let is_cancelled_clone = is_cancelled.clone();
+    let is_cancelled_for_poll = is_cancelled.clone();
+
+    // Bridge: spawn a polling task that watches the external cancellation
+    // callback and cancels the compiler token when triggered.
+    let stop_polling = Arc::new(AtomicBool::new(false));
+    let stop_polling_clone = stop_polling.clone();
+    let cancel_token_for_poll = cancel_token.clone();
+    let polling_handle = thread::spawn(move || {
+        while !stop_polling_clone.load(Ordering::Acquire) {
+            if is_cancelled_for_poll() {
+                cancel_token_for_poll.cancel();
+                break;
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+    });
+
     let compilation = {
         let token = cancel_token.clone();
-        // Bridge the external is_cancelled callback to the compiler's token
-        let compilation = compile_package_executable_cancellable(sources, &token);
-        // Check external cancellation after compiler returns
-        if is_cancelled_clone() {
-            return Ok(None);
-        }
-        compilation
+        compile_package_executable_cancellable(sources, &token)
     };
+
+    stop_polling.store(true, Ordering::Release);
+    polling_handle.join().ok();
+
+    if is_cancelled_clone() {
+        return Ok(None);
+    }
     let Some(compilation) = compilation else {
         return Ok(None);
     };
@@ -854,6 +908,64 @@ fn compile_standalone_file(
     ))
 }
 
+fn compile_standalone_file_cancellable(
+    canonical: &Path,
+    overrides: &BTreeMap<PathBuf, String>,
+    is_cancelled: impl Fn() -> bool + Clone + Send + 'static,
+    mut on_phase: impl FnMut(&str),
+) -> anyhow::Result<Option<WorkspaceCompilation>> {
+    on_phase("discovery");
+    if is_cancelled() {
+        return Ok(None);
+    }
+    let source = read_source_with_override(canonical, overrides)?;
+    let root = canonical
+        .parent()
+        .map_or_else(|| PathBuf::from("."), Path::to_path_buf);
+    let target_name = canonical
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("main")
+        .to_owned();
+    let display = canonical.display().to_string();
+
+    on_phase("frontend_compile");
+    if is_cancelled() {
+        return Ok(None);
+    }
+    let cancel_token = CancellationToken::new();
+    let is_cancelled_clone = is_cancelled.clone();
+    let stop_polling = Arc::new(AtomicBool::new(false));
+    let stop_polling_clone = stop_polling.clone();
+    let cancel_token_for_poll = cancel_token.clone();
+    let polling_handle = thread::spawn(move || {
+        while !stop_polling_clone.load(Ordering::Acquire) {
+            if is_cancelled_clone() {
+                cancel_token_for_poll.cancel();
+                break;
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+    });
+
+    let result = compile_single_source_cancellable(
+        &target_name,
+        &root,
+        &display,
+        &source,
+        vec![canonical.to_path_buf()],
+        &cancel_token,
+    );
+
+    stop_polling.store(true, Ordering::Release);
+    polling_handle.join().ok();
+
+    if is_cancelled() {
+        return Ok(None);
+    }
+    Ok(Some(result))
+}
+
 fn compile_single_source(
     target_name: &str,
     root: &Path,
@@ -865,6 +977,84 @@ fn compile_single_source(
     source_texts.insert(display_name.to_owned(), source.to_owned());
     let artifact_digest = format!("{:x}", Sha256::digest(source.as_bytes()));
     let compilation = compile_executable(display_name, source);
+    if !compilation.success() {
+        return WorkspaceCompilation {
+            target_name: target_name.to_owned(),
+            root: root.to_path_buf(),
+            diagnostics: compilation.diagnostics,
+            source_texts,
+            watched_files,
+            artifact_digest,
+            mir: None,
+            async_frames: Vec::new(),
+            capabilities: None,
+        };
+    }
+    let ast = compilation
+        .ast
+        .as_ref()
+        .expect("successful compilation has AST");
+    let symbols = compilation
+        .symbols
+        .as_ref()
+        .expect("successful compilation has symbols");
+    let hir = match lower_to_hir(ast, symbols) {
+        Ok(hir) => hir,
+        Err(hir_diagnostics) => {
+            return WorkspaceCompilation {
+                target_name: target_name.to_owned(),
+                root: root.to_path_buf(),
+                diagnostics: hir_diagnostics
+                    .into_iter()
+                    .map(|diagnostic| CompilerDiagnostic {
+                        phase: CompilationPhase::HirLower,
+                        diagnostic,
+                    })
+                    .collect(),
+                source_texts,
+                watched_files,
+                artifact_digest,
+                mir: None,
+                async_frames: Vec::new(),
+                capabilities: None,
+            };
+        }
+    };
+    lower_hir_bundle(
+        target_name.to_owned(),
+        root.to_path_buf(),
+        &hir,
+        compilation.diagnostics,
+        source_texts,
+        watched_files,
+        artifact_digest,
+    )
+}
+
+fn compile_single_source_cancellable(
+    target_name: &str,
+    root: &Path,
+    display_name: &str,
+    source: &str,
+    watched_files: Vec<PathBuf>,
+    token: &CancellationToken,
+) -> WorkspaceCompilation {
+    let mut source_texts = BTreeMap::new();
+    source_texts.insert(display_name.to_owned(), source.to_owned());
+    let artifact_digest = format!("{:x}", Sha256::digest(source.as_bytes()));
+    let Some(compilation) = compile_executable_cancellable(display_name, source, token) else {
+        return WorkspaceCompilation {
+            target_name: target_name.to_owned(),
+            root: root.to_path_buf(),
+            diagnostics: Vec::new(),
+            source_texts,
+            watched_files,
+            artifact_digest,
+            mir: None,
+            async_frames: Vec::new(),
+            capabilities: None,
+        };
+    };
     if !compilation.success() {
         return WorkspaceCompilation {
             target_name: target_name.to_owned(),

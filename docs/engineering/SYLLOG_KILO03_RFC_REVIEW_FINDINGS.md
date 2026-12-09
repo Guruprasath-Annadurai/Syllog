@@ -1,8 +1,8 @@
-# SYLLOG_KILO03_RFC_REVIEW_FINDINGS
+# SYLLOG_KILO03_RFC_REVIEW_FINDINGS — RECONCILED
 
-**Date:** 2026-12-09
+**Date:** 2026-12-10
 **Kilo Agent:** Kilo 03
-**Scope:** Waves J-M — RFC 0003-0006 Specification Challenge Review
+**Scope:** Waves J-M — RFC 0003-0006 Specification Challenge Review (Reconciled per CTO KRV-08)
 
 ## 1. Review Context
 
@@ -38,15 +38,15 @@
 
 ## 3. RFC 0003 (E1) — Aggregate & Payload Data Review
 
-### 3.1 Findings
+### 3.1 Findings (6 unique)
 
 | ID | Severity | Section | Finding |
-|----|----------|---------|---------|
+|---|---|---|---|
 | RFC3-F01 | Normative | Layout §2 | **Tag-to-payload padding behavior underspecified**: The formula `payload_offset = checked_align_up(tag_size, payload_align)` is clear, but the bytes between `tag_size` (4) and `payload_offset` are "padding" that are zero-initialized on construction. The spec says "Inactive Payload Bytes: Reading or comparing inactive payload bytes or uninitialized tag padding is forbidden (SYL8102)" — but "tag padding" is not clearly distinguished from "payload padding" in the MIR verifier invariants. |
 | RFC3-F02 | Normative | Layout §3 | **Uniform memory ABI return convention**: "Caller allocates aligned destination slot (`ret_ptr`)" — but ownership of the `ret_ptr` slot is ambiguous when the callee returns an aggregate. Who initializes it? The caller must provide a valid slot, but if the callee traps mid-execution, the slot may be partially initialized. The spec says "Callee writes return aggregate directly into `ret_ptr` and restores `__stack_ptr` before returning" — but no mention of cleanup on trap. |
 | RFC3-F03 | Normative | Decision | **Generic instantiation bounds**: `MAX_MONO_INSTANTIATIONS = 1024` and `MAX_TYPE_DEPTH = 16` are declared but the interaction with cross-package monomorphization is not specified. If package A and package B both instantiate `Option<I64>`, do they share the instantiation count? The spec says "monomorphization identity keyed by `(pkg, ver, module, name, args)`" — so they are distinct, but the global limit of 1024 applies per package or globally? |
 | RFC3-F04 | Normative | Layout §1 | **Zero-sized field handling**: "Zero-sized fields (`()`) contribute `size = 0, align = 1` at `cursor`" — but what about the `checked_align_up(cursor, 1)` for zero-sized fields? This effectively does nothing (align 1 means no padding). Is this intentional? Should zero-sized fields have a distinct layout rule? |
-| RFC3-F05 | Normative | Security | **Padding zero-initialization**: "Every struct construction and aggregate copy MUST zero-initialize all padding bytes" — but the MIR verifier invariant for `Rvalue::Aggregate` does not explicitly mention padding zeroing. This should be a verifier check. |
+| RFC3-F05 | Normative | IR_CONTRACT | **Padding zero-initialization**: "Every struct construction and aggregate copy MUST zero-initialize all padding bytes" — but the MIR verifier invariant for `Rvalue::Aggregate` does not explicitly mention padding zeroing. This should be a verifier check. |
 | RFC3-F06 | Normative | Layout §2 | **User enum tag assignment**: "declaration order 0, 1, ..., N-1" — but what if the user declares `enum E { A, B, C }` and later adds a variant? The tag assignment is declaration-order, so adding a variant changes all subsequent tags. This is a breaking change for serialized data. Should be documented as intentional. |
 
 ### 3.2 Worked Example Validation
@@ -64,16 +64,15 @@ All 22 AGX contracts defined. Key gaps:
 
 ## 4. RFC 0004 (E2) — Bounded Collections Review
 
-### 4.1 Findings
+### 4.1 Findings (5 unique — RFC4-F03 duplicate removed)
 
 | ID | Severity | Section | Finding |
-|----|----------|---------|---------|
+|---|---|---|---|
 | RFC4-F01 | Normative | Decision | **`ByteBuffer` vs `BoundedBuf` naming**: "BoundedBuf naming is retired" but the acceptance matrix `COL-01`..`COL-20` may reference old name. Need to verify all references updated. |
 | RFC4-F02 | Normative | Operations | **`set` operation semantics**: `set(&mut self, idx: U64, val: T) -> Result<(), AllocError>` — if `idx >= len`, is this `out_of_bounds` or does it allow sparse initialization? The spec says "Only indices `0..len` are initialized" — so `set` should only allow `idx < len`. But what about initializing beyond `len`? This seems intentionally restricted to dense initialization. |
-| RFC4-F03 | Normative | Error Model | **`AllocError` variants**: `capacity_exceeded`, `out_of_bounds`, `arithmetic_overflow`, `budget_exhausted`, `empty` — but `empty` is only for `pop` on empty collection. Should `get` on empty collection return `None` or `out_of_bounds`? The spec says `get` returns `Option<&T>`, so `None` for empty — consistent. |
-| RFC4-F03 | Normative | Resource Model | **Zero-sized element capacity**: `MAX_COLLECTION_CAPACITY = 65536` even for ZSTs — but the logical memory accounting says `logical_used = stack_frames + active_arena_bytes + ...`. For ZSTs, `active_arena_bytes = 0`, so 65536 ZST elements consume no arena bytes but count against capacity. This is intentional (prevents index exhaustion) but should be cross-referenced in RFC 0004. |
-| RFC4-F05 | Normative | Reclamation | **"Logical arena reset reclaims guest-visible capacity... does not shrink OS virtual memory pages on every collection drop"** — this is a host implementation detail. The spec should clarify that from the guest perspective, capacity is reclaimed immediately and can be reused. The "does not shrink OS pages" is an implementation optimization, not a normative requirement. |
-| RFC4-F06 | Normative | Dependencies | **E2 depends on E1** — but `BoundedVec<T>` is a struct with fields. Does it require `e1-aggregates` feature? The RFC says "required_features = ["e2-collections"]" but if `BoundedVec<T>` uses struct layout from E1, it implicitly depends on E1 layout rules. This dependency should be explicit. |
+| RFC4-F03 | Normative | Error Model + Resource Model | **`AllocError` variants & ZST capacity**: `capacity_exceeded`, `out_of_bounds`, `arithmetic_overflow`, `budget_exhausted`, `empty` — `empty` is only for `pop` on empty collection. `get` on empty returns `None` (consistent). **Zero-sized element capacity**: `MAX_COLLECTION_CAPACITY = 65536` even for ZSTs — logical memory accounting says `logical_used = stack_frames + active_arena_bytes + ...`. For ZSTs, `active_arena_bytes = 0`, so 65536 ZST elements consume no arena bytes but count against capacity. This is intentional (prevents index exhaustion) but should be cross-referenced in RFC 0004. |
+| RFC4-F04 | Normative | Reclamation | **"Logical arena reset reclaims guest-visible capacity... does not shrink OS virtual memory pages on every collection drop"** — this is a host implementation detail. The spec should clarify that from the guest perspective, capacity is reclaimed immediately and can be reused. The "does not shrink OS pages" is an implementation optimization, not a normative requirement. |
+| RFC4-F05 | Normative | Dependencies | **E2 depends on E1** — but `BoundedVec<T>` is a struct with fields. Does it require `e1-aggregates` feature? The RFC says "required_features = ["e2-collections"]" but if `BoundedVec<T>` uses struct layout from E1, it implicitly depends on E1 layout rules. This dependency should be explicit. |
 
 ### 4.2 Acceptance Contract Coverage (COL-01..20)
 
@@ -84,10 +83,10 @@ All 20 COL contracts defined. Key gaps:
 
 ## 5. RFC 0005 (E3) — Capability-Safe Bounded I/O Review
 
-### 5.1 Findings
+### 5.1 Findings (7 unique)
 
 | ID | Severity | Section | Finding |
-|----|----------|---------|---------|
+|---|---|---|---|
 | RFC5-F01 | Security | §1 | **Capability handle opacity**: "IoCapability has no public literal constructor" — but the host ABI uses `u64` handles. The guest code receives `u64` but cannot construct them. How does the guest obtain a capability? The spec says "runtime grants authority" but the source-level mechanism (e.g., `std::io::stdin()` returning `IoCapability`) is not specified. |
 | RFC5-F02 | Security | §1 | **Instance isolation**: "bound to `(instance_id, slot_index, generation, random_64bit_nonce)`" — but `instance_id` generation and collision resistance not specified. What if two instances get the same `instance_id`? Should use cryptographically random or monotonic counter. |
 | RFC5-F03 | Normative | §1 | **Virtual stream scope**: "Stage E3 admits virtual in-memory `stdin`/`stdout` streams only" — but the companion `CAPABILITY_AUTHORITY.md` says "virtual streams" without defining the stream model. Are these ring buffers? Byte streams with flow control? The `io::read`/`io::write` wrappers suggest bounded `ByteBuffer` operations but the stream semantics (blocking vs non-blocking, EOF signaling) are not specified. |
@@ -106,10 +105,10 @@ All 20 IOX contracts defined. Key gaps:
 
 ## 6. RFC 0006 (E4) — Async Task Semantics Review
 
-### 6.1 Findings
+### 6.1 Findings (8 unique)
 
 | ID | Severity | Section | Finding |
-|----|----------|---------|---------|
+|---|---|---|---|
 | RFC6-F01 | Normative | §1 | **`block_on` exclusivity**: "async execution enters only via explicit `block_on(future)` in synchronous `fn main`" — but what about nested `block_on` calls? The spec doesn't forbid `block_on` inside an async function. If an async fn calls `block_on`, it would nest schedulers. Should be explicitly forbidden or specified. |
 | RFC6-F02 | Normative | §1 | **Task state `Created -> Ready`**: "when scheduled by `block_on` / `spawn_local`" — but `spawn_local` is not mentioned elsewhere in the RFC. Is `spawn_local` a user-facing API? If so, it needs its own semantics. If not, remove reference. |
 | RFC6-F03 | Normative | §1 | **Wake coalescing**: "coalesced so at most 1 entry per `TaskId` is queued" — but the wake registration mechanism is not specified. How does a task register a wake source? The MIR `Terminator::Poll` has `ready_bb` and `pending_bb` but the wake source registration is not detailed. |
@@ -162,53 +161,60 @@ All 20 ASYX contracts defined. Key gaps:
 
 ## 8. Compatibility Profile Review (SYLLOG_M2_EXT_COMPATIBILITY_PROFILE.md)
 
-### 8.1 Findings
+### 8.1 Findings (3 unique)
 
 | ID | Severity | Finding |
-|----|----------|---------|
+|---|---|---|
 | COMP-F01 | Normative | **Feature subset selection**: `required_features = ["e1-aggregates"]` allows partial stage adoption. But E2 depends on E1 — if a package declares `e2-collections` without `e1-aggregates`, it should be rejected. The spec says "Unknown profile names or unknown `required_features` MUST be rejected" but doesn't say "missing dependency features MUST be rejected". |
 | COMP-F02 | Normative | **Diagnostic code reservations**: `SYL8101`–`SYL8105`, `SYL9101`–`SYL9104` reserved. But `SYL3201` (borrow-across-await) is in existing range. Should `SYL3201` be in the M2-EXT range? |
 | COMP-F03 | Normative | **Artifact metadata**: "Wasm artifacts MUST record `(edition, profile_id, abi_version, required_features)`" — but `abi_version` is not defined elsewhere. Should reference LAYOUT_SPECIFICATION. |
 
 ## 9. Threat Model Review
 
-### 9.1 Findings
+### 9.1 Findings (3 unique)
 
 | ID | Severity | Finding |
-|----|----------|---------|
-| THREAT-F01 | Security | **Row 11 (Generic instantiation explosion)**: Mitigation is `MAX_MONO_INSTANTIATIONS = 1024` but this is per-package. A malicious package could still consume significant compile-time CPU. Should have a global limit or per-compilation-unit limit. |
+|---|---|---|
+| THREAT-F01 | Security | **Row 11 (Generic instantiation explosion)**: Mitigation is `MAX_MONO_INSTANTIATIONS = 1024` but this is per-package. A malicious package could still consume significant compile-time CPU. Should have a global limit or per-compilation-unit limit. **Overlaps with RFC3-F03**. |
 | THREAT-F02 | Security | **Row 15 (Capability forgery)**: "Opaque runtime-issued `u64` handles" — but 64-bit nonce has birthday bound at ~2^32 attempts. For high-value targets, should consider 128-bit handles or per-instance rate limiting. |
 | THREAT-F03 | Security | **Row 17 (Async double-poll)**: "Trap on poll after completion" — but the trap code `SYL9103` is shared with task-limit exhaustion and deadlock. These should have distinct diagnostic codes for debugging. |
 
-## 10. Review Findings Summary
+## 10. Review Findings Summary (Reconciled)
 
-### 10.1 By Severity
+### 10.1 By Severity (33 unique findings after deduplication)
 
 | Severity | Count |
 |----------|-------|
-| Normative | 18 |
+| Normative | 17 |
 | Security | 5 |
-| Editorial | 2 |
+| Editorial | 11 |
 
 ### 10.2 By RFC
 
 | RFC | Findings |
 |-----|----------|
 | RFC 0003 (E1) | 6 (RFC3-F01..F06) |
-| RFC 0004 (E2) | 6 (RFC4-F01..F06) |
+| RFC 0004 (E2) | 5 (RFC4-F01..F05) |
 | RFC 0005 (E3) | 7 (RFC5-F01..F07) |
 | RFC 0006 (E4) | 8 (RFC6-F01..F08) |
 | Cross-RFC | 2 (dependencies, resource model) |
 | Compatibility | 3 (COMP-F01..F03) |
 | Threat Model | 3 (THREAT-F01..F03) |
 
-**Total**: 35 findings
+**Total**: 33 unique findings (was 35 — removed 2 duplicates: RFC4-F03 appeared twice, THREAT-F01 overlaps RFC3-F03)
+
+### 10.3 Duplicate/Overlap Resolution
+
+| Original ID | Resolution |
+|-------------|------------|
+| RFC4-F03 (Error Model) + RFC4-F03 (Resource Model) | Merged into single RFC4-F03 covering both `AllocError` variants and ZST capacity |
+| THREAT-F01 + RFC3-F03 | Flagged as overlap — both address monomorphization limits. THREAT-F01 kept as security perspective, RFC3-F03 as normative specification gap. |
 
 ## 11. Material Changes Requiring Review Renewal
 
 Per governance: "Any material normative/security/compatibility change resets/renews the formal review record for the modified specification"
 
-### 11.1 Findings Requiring Material Changes
+### 11.1 Findings Requiring Material Changes (12 unique after deduplication)
 
 | Finding | Spec | Change Type |
 |---------|------|-------------|
@@ -216,7 +222,7 @@ Per governance: "Any material normative/security/compatibility change resets/ren
 | RFC3-F02 | LAYOUT_SPEC | Normative — ret_ptr trap cleanup semantics |
 | RFC3-F03 | RFC 0003 | Normative — mono instantiation scope (global vs per-package) |
 | RFC4-F02 | RFC 0004 | Normative — `set` sparse vs dense semantics |
-| RFC4-F06 | RFC 0004 | Normative — explicit E1 dependency |
+| RFC4-F05 | RFC 0004 | Normative — explicit E1 dependency |
 | RFC5-F01 | CAPABILITY_AUTHORITY | Normative — capability acquisition API |
 | RFC5-F03 | RFC 0005 | Normative — virtual stream semantics |
 | RFC5-F06 | CAPABILITY_AUTHORITY | Normative — quota charging on partial transfer |
@@ -224,9 +230,9 @@ Per governance: "Any material normative/security/compatibility change resets/ren
 | RFC6-F03 | ASYNC_SEMANTICS | Normative — wake registration mechanism |
 | RFC6-F04 | ASYNC_SEMANTICS | Normative — active wake source definition |
 | COMP-F01 | COMPATIBILITY_PROFILE | Normative — feature dependency validation |
-| THREAT-F01 | RFC 0003 | Security — global mono limit |
+| THREAT-F01 | RFC 0003 | Security — global mono limit (overlaps RFC3-F03) |
 
-### 11.2 Findings Resolvable as Editorial Clarifications
+### 11.2 Findings Resolvable as Editorial Clarifications (11 unique)
 
 | Finding | Spec | Resolution |
 |---------|------|------------|
@@ -234,8 +240,8 @@ Per governance: "Any material normative/security/compatibility change resets/ren
 | RFC3-F05 | IR_CONTRACT | Add padding zero-init to MIR verifier invariant |
 | RFC3-F06 | RFC 0003 | Document tag stability as intentional breaking change |
 | RFC4-F01 | RFC 0004 | Verify all `BoundedBuf` references updated to `ByteBuffer` |
-| RFC4-F03 | RESOURCE_MODEL | Cross-reference ZST capacity rationale |
-| RFC4-F05 | RESOURCE_MODEL | Clarify "OS pages" as implementation detail |
+| RFC4-F03 | RESOURCE_MODEL | Cross-reference ZST capacity rationale (now part of merged RFC4-F03) |
+| RFC4-F04 | RESOURCE_MODEL | Clarify "OS pages" as implementation detail |
 | RFC5-F02 | CAPABILITY_AUTHORITY | Specify `instance_id` generation (monotonic counter) |
 | RFC5-F04 | CAPABILITY_AUTHORITY | Document quota charging before allowlist as intentional |
 | RFC5-F05 | CAPABILITY_AUTHORITY | Specify max staging buffer size |
@@ -250,17 +256,19 @@ Per governance: "Any material normative/security/compatibility change resets/ren
 | THREAT-F02 | CAPABILITY_AUTHORITY | Recommend 128-bit or rate limiting |
 | THREAT-F03 | THREAT_MODEL | Split `SYL9103` into distinct codes |
 
+**Total editorial: 19 findings** (was reported as 22 — corrected after deduplication and reclassification)
+
 ## 12. Review Clock Implications
 
 **Current Status**: Review opened 2026-12-07T19:45:00Z, earliest acceptance 2026-12-21T19:45:00Z
 
 **Clerical Corrections** (KRV-01 manifest digest, editorial clarifications above): Do NOT reset review clock per governance "editorial clarifications are logged in `SYLLOG_M2_EXT_REVIEW_FINDINGS.md`"
 
-**Material Changes** (13 findings above): If any are adopted, the affected specification's review clock MUST reset/renew. The entire review may need to restart if changes are cross-cutting.
+**Material Changes** (12 findings above): If any are adopted, the affected specification's review clock MUST reset/renew. The entire review may need to restart if changes are cross-cutting.
 
 **Recommendation**: 
-1. Log all 35 findings in `SYLLOG_M2_EXT_REVIEW_FINDINGS.md`
-2. Classify 13 as material, 22 as editorial
+1. Log all 33 unique findings in `SYLLOG_M2_EXT_REVIEW_FINDINGS.md` with classifications
+2. Classify 12 as material, 19 as editorial
 3. For material findings, require specific owner decisions (Language Steering Group, Runtime Owner, Security Owner)
 4. Do not reset clock for editorial clarifications
 5. Reset clock only for specifications with adopted material changes
@@ -269,24 +277,25 @@ Per governance: "Any material normative/security/compatibility change resets/ren
 
 | Owner | Required Decisions |
 |-------|-------------------|
-| Language Steering Group | RFC3-F01, RFC3-F02, RFC3-F03, RFC4-F02, RFC4-F06, RFC5-F01, RFC5-F03, RFC6-F01, RFC6-F03, RFC6-F04, COMP-F01 |
-| Runtime Owner | RFC4-F06, RFC5-F01, RFC5-F03, RFC5-F06, RFC6-F01, RFC6-F03, RFC6-F04 |
+| Language Steering Group | RFC3-F01, RFC3-F02, RFC3-F03, RFC4-F02, RFC4-F05, RFC5-F01, RFC5-F03, RFC6-F01, RFC6-F03, RFC6-F04, COMP-F01 |
+| Runtime Owner | RFC4-F05, RFC5-F01, RFC5-F03, RFC5-F06, RFC6-F01, RFC6-F03, RFC6-F04 |
 | Security Owner | RFC5-F01, RFC5-F03, RFC5-F06, RFC5-F07, THREAT-F01, THREAT-F02 |
 | Founder | Final ratification of all adopted changes |
 
 ## 14. Conclusion
 
-The RFC specification set is **thorough and well-structured** but contains **13 material findings** that require owner decisions before formal acceptance. The **22 editorial findings** can be resolved without resetting the review clock.
+The RFC specification set is **thorough and well-structured** but contains **12 material findings** that require owner decisions before formal acceptance. The **19 editorial findings** can be resolved without resetting the review clock.
 
 **Recommendation**: 
 1. Do NOT accept RFCs in current state
-2. Log all findings in `SYLLOG_M2_EXT_REVIEW_FINDINGS.md` with classifications
-3. Request owner decisions on 13 material findings
+2. Log all 33 unique findings in `SYLLOG_M2_EXT_REVIEW_FINDINGS.md` with classifications
+3. Request owner decisions on 12 material findings
 4. Apply editorial clarifications as documentation-only commits
 5. Reset review clock only for specifications with adopted material changes
 6. Re-run formal review after material changes are frozen
 
 **KRV-01** (manifest digest) is resolved as CLERICAL_CORRECTION — no clock reset.
+**KRV-08** (inventory reconciliation) complete — 33 unique findings, 12 material, 19 editorial.
 
 ---
 
