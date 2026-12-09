@@ -10,9 +10,10 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use syllog_compiler::hir::HirProgram;
 use syllog_compiler::{
-    CompilationPhase, CompilerDiagnostic, EditorDiagnostic, EditorPosition, EditorRange,
-    EditorReport, PackageSource, analyze_effects, compile_executable, compile_package_executable,
-    lower_async_state_machines, lower_to_hir, lower_to_mir, render_human,
+    CancellationToken, CompilationPhase, CompilerDiagnostic, EditorDiagnostic, EditorPosition,
+    EditorRange, EditorReport, PackageSource, analyze_effects, compile_executable,
+    compile_package_executable_cancellable, lower_async_state_machines, lower_to_hir, lower_to_mir,
+    render_human,
 };
 use syllog_ir::{AsyncStateMachine, CapabilityManifest, MirProgram};
 use syllog_package::{ContentAddressedCache, LockedPackage, Resolution, read_lockfile};
@@ -151,7 +152,7 @@ pub fn compile_path_with_overrides_cancellable<F, P>(
     mut on_phase: P,
 ) -> anyhow::Result<Option<WorkspaceCompilation>>
 where
-    F: Fn() -> bool,
+    F: Fn() -> bool + Clone,
     P: FnMut(&str),
 {
     if path.is_file() {
@@ -225,7 +226,7 @@ fn compile_project_target_with_overrides_cancellable<F, P>(
     mut on_phase: P,
 ) -> anyhow::Result<Option<WorkspaceCompilation>>
 where
-    F: Fn() -> bool,
+    F: Fn() -> bool + Clone,
     P: FnMut(&str),
 {
     on_phase("discovery");
@@ -284,10 +285,21 @@ where
 
     let artifact_digest = compute_target_digest(project, target, &source_texts, &dependency_files);
     on_phase("frontend_compile");
-    let compilation = compile_package_executable(sources);
-    if is_cancelled() {
+    let cancel_token = CancellationToken::new();
+    let is_cancelled_clone = is_cancelled.clone();
+    let compilation = {
+        let token = cancel_token.clone();
+        // Bridge the external is_cancelled callback to the compiler's token
+        let compilation = compile_package_executable_cancellable(sources, &token);
+        // Check external cancellation after compiler returns
+        if is_cancelled_clone() {
+            return Ok(None);
+        }
+        compilation
+    };
+    let Some(compilation) = compilation else {
         return Ok(None);
-    }
+    };
     if !compilation.success() {
         return Ok(Some(WorkspaceCompilation {
             target_name: target.name.clone(),

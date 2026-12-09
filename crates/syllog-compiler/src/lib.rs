@@ -14,13 +14,48 @@ pub use effects::{EffectAnalysis, EffectError, analyze_effects};
 pub use executable::validate_executable_subset;
 pub use lower::lower_to_hir;
 pub use mir_lower::lower_to_mir;
-pub use package::{PackageCompilation, PackageSource, compile_package, compile_package_executable};
+pub use package::{
+    PackageCompilation, PackageSource, compile_package, compile_package_executable,
+    compile_package_executable_cancellable,
+};
 
 use serde::{Deserialize, Serialize};
 use std::fmt::Write as _;
 use std::ops::Deref;
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
 use syllog_parser::{Ast, Diagnostic, Severity};
 use syllog_semantic::SymbolTable;
+
+/// Cancellation token for cooperative compiler cancellation.
+///
+/// Multiple compilation requests can share a token, or each can have its own.
+/// Cancellation is checked at phase boundaries and within long-running operations.
+#[derive(Debug, Clone, Default)]
+pub struct CancellationToken {
+    cancelled: Arc<AtomicBool>,
+}
+
+impl CancellationToken {
+    /// Creates a new uncancelled token.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Signals cancellation to any worker observing this token.
+    pub fn cancel(&self) {
+        self.cancelled.store(true, Ordering::Release);
+    }
+
+    /// Returns `true` if cancellation has been requested.
+    #[must_use]
+    pub fn is_cancelled(&self) -> bool {
+        self.cancelled.load(Ordering::Acquire)
+    }
+}
 
 /// A front-end compilation phase.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
