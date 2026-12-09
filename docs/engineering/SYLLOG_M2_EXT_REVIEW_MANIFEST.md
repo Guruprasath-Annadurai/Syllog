@@ -21,7 +21,7 @@
 | `docs/engineering/SYLLOG_M2_EXT_LAYOUT_SPECIFICATION.md` | Normative Companion | `41cf8e6d1855b80fe19cc8d024bab8a3dc52054f93f8738bb39ee89c951f0476` |
 | `docs/engineering/SYLLOG_M2_EXT_OWNERSHIP_SPECIFICATION.md` | Normative Companion | `d2ddc02cb5716c9e07c781ad686d8d07674d73cb51e504a27f65d2ad7fb4ccf5` |
 | `docs/engineering/SYLLOG_M2_EXT_IR_CONTRACT.md` | Normative Companion | `a22440c4e3865f19bf3944f0a8a5e6f6dc3437c83f698781257a143953cac4d5` |
-| `docs/engineering/SYLLOG_M2_EXT_RESOURCE_MODEL.md` | Normative Companion | `2ed609c6b7379b6aafb2be9542ccec250ae5e92c8a65041c7c1d47` |
+| `docs/engineering/SYLLOG_M2_EXT_RESOURCE_MODEL.md` | Normative Companion | `2ed609c6b7379b6f46bd02a96aafb2be9542ccec250ae5e92c8a65041c7c1d47` |
 | `docs/engineering/SYLLOG_M2_EXT_CAPABILITY_AUTHORITY.md` | Normative Companion | `c234e38b0be8c65ce965aceea2cac6a802faff9e2d037a7e8a4e8beac3cf5624` |
 | `docs/engineering/SYLLOG_M2_EXT_ASYNC_SEMANTICS.md` | Normative Companion | `c056b746b00a68903eb15f93e49ca8665fa6c6b3927dde9494a7c765687c3eb5` |
 | `docs/engineering/SYLLOG_M2_EXT_THREAT_MODEL.md` | Normative Security Spec | `2626d47ca5cd4fbb6ddd1cf6bad3afed78d156f244311c8de11d292d038b6cc4` |
