@@ -6,7 +6,10 @@ use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
+use syllog_compiler::CancellationPredicate;
 use syllog_lsp::{LanguageServer, ServerConfig, path_to_uri};
+#[allow(unused_imports)]
+use syllog_workspace::compile_path_with_overrides_cancellable;
 
 fn frame(msg: &Value) -> Vec<u8> {
     let body = serde_json::to_vec(msg).unwrap();
@@ -426,10 +429,11 @@ fn cancel_active_compiler_phase_via_deterministic_phase_barrier() {
     let path = tmp.path().to_path_buf();
     let handle = std::thread::spawn(move || {
         let mut phases = Vec::new();
+        let cancel_predicate: &CancellationPredicate = &move || token_c.is_cancelled();
         let res = compile_path_with_overrides_cancellable(
             &path,
             &std::collections::BTreeMap::new(),
-            move || token_c.is_cancelled(),
+            cancel_predicate,
             |phase| {
                 phases.push(phase.to_owned());
                 if phase == "sources_and_deps" {
@@ -635,10 +639,11 @@ fn cancel_package_compilation_at_internal_checkpoints() {
     let path = tmp.path().to_path_buf();
     let handle = std::thread::spawn(move || {
         let mut phases = Vec::new();
+        let cancel_predicate: &CancellationPredicate = &move || token_c.is_cancelled();
         let res = compile_path_with_overrides_cancellable(
             &path,
             &std::collections::BTreeMap::new(),
-            move || token_c.is_cancelled(),
+            cancel_predicate,
             |phase| {
                 phases.push(phase.to_owned());
                 if phase == "frontend_compile" {
@@ -687,10 +692,11 @@ fn cancel_standalone_compilation_returns_cancelled_outcome() {
 
     let path = src_path.clone();
     let handle = std::thread::spawn(move || {
+        let cancel_predicate: &CancellationPredicate = &move || token_c.is_cancelled();
         compile_path_with_overrides_cancellable(
             &path,
             &std::collections::BTreeMap::new(),
-            move || token_c.is_cancelled(),
+            cancel_predicate,
             |phase| {
                 if phase == "frontend_compile" {
                     entered_c.wait();
@@ -726,10 +732,11 @@ fn cancelled_compilation_returns_ok_none_not_empty_diagnostics() {
     let token = syllog_lsp::CancellationToken::new();
     token.cancel();
 
+    let cancel_predicate: &CancellationPredicate = &move || token.is_cancelled();
     let res = compile_path_with_overrides_cancellable(
         &src_path,
         &std::collections::BTreeMap::new(),
-        move || token.is_cancelled(),
+        cancel_predicate,
         |_| {},
     );
 
@@ -773,10 +780,11 @@ fn cancellation_during_substantive_compiler_work_stops_further_checkpoints() {
     let path = tmp.path().to_path_buf();
     let handle = std::thread::spawn(move || {
         let mut phases = Vec::new();
+        let cancel_predicate: &CancellationPredicate = &move || token_c.is_cancelled();
         let res = compile_path_with_overrides_cancellable(
             &path,
             &std::collections::BTreeMap::new(),
-            move || token_c.is_cancelled(),
+            cancel_predicate,
             |phase| {
                 phases.push(phase.to_owned());
                 if phase == "sources_and_deps" {
@@ -843,10 +851,11 @@ fn cancel_active_compiler_work_observes_cancellation_during_substantive_work() {
     let path = tmp.path().to_path_buf();
     let handle = std::thread::spawn(move || {
         let mut phases = Vec::new();
+        let cancel_predicate: &CancellationPredicate = &move || token_c.is_cancelled();
         let res = compile_path_with_overrides_cancellable(
             &path,
             &std::collections::BTreeMap::new(),
-            move || token_c.is_cancelled(),
+            cancel_predicate,
             |phase| {
                 phases.push(phase.to_owned());
                 // Wait at frontend_compile to allow cancellation during active work
@@ -931,13 +940,14 @@ fn negative_control_cancellation_bridge_broken_detects_failure() {
     let path = tmp.path().to_path_buf();
     let handle = std::thread::spawn(move || {
         let mut phases = Vec::new();
+        let cancel_predicate: &CancellationPredicate = &move || token_c.is_cancelled();
         let res = compile_path_with_overrides_cancellable(
             &path,
             &std::collections::BTreeMap::new(),
-            move || token_c.is_cancelled(),
+            cancel_predicate,
             |phase| {
                 phases.push(phase.to_owned());
-                if phase == "frontend_compile" {
+                if phase == "sources_and_deps" {
                     entered_c.wait();
                     cancelled_c.wait();
                 }
@@ -987,11 +997,12 @@ fn cancel_standalone_during_lowering_returns_cancelled() {
 
     let path = src_path.clone();
     let handle = std::thread::spawn(move || {
+        let cancel_predicate: &CancellationPredicate = &move || token_c.is_cancelled();
         #[allow(clippy::let_and_return)]
         let res = compile_path_with_overrides_cancellable(
             &path,
             &std::collections::BTreeMap::new(),
-            move || token_c.is_cancelled(),
+            cancel_predicate,
             |phase| {
                 if phase == "frontend_compile" {
                     entered_c.wait();

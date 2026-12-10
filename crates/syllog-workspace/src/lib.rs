@@ -15,9 +15,9 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use syllog_compiler::hir::HirProgram;
 use syllog_compiler::{
-    CancellationToken, CompilationPhase, CompilerDiagnostic, EditorDiagnostic, EditorPosition,
-    EditorRange, EditorReport, PackageSource, analyze_effects, compile_executable,
-    compile_executable_cancellable, compile_package_executable_cancellable,
+    CancellationPredicate, CancellationToken, CompilationPhase, CompilerDiagnostic,
+    EditorDiagnostic, EditorPosition, EditorRange, EditorReport, PackageSource, analyze_effects,
+    compile_executable, compile_executable_cancellable, compile_package_executable_cancellable,
     lower_async_state_machines, lower_to_hir, lower_to_mir, render_human,
 };
 use syllog_ir::{AsyncStateMachine, CapabilityManifest, MirProgram};
@@ -127,6 +127,9 @@ pub fn compile_path(path: &Path) -> anyhow::Result<WorkspaceCompilation> {
     compile_path_with_overrides(path, &BTreeMap::new())
 }
 
+/// A cancellation predicate that never cancels.
+const NEVER_CANCEL: &CancellationPredicate = &|| false;
+
 /// Compiles a standalone `.syl` file or project with optional in-memory buffer overrides.
 ///
 /// # Errors
@@ -137,7 +140,7 @@ pub fn compile_path_with_overrides(
     path: &Path,
     overrides: &BTreeMap<PathBuf, String>,
 ) -> anyhow::Result<WorkspaceCompilation> {
-    compile_path_with_overrides_cancellable(path, overrides, || false, |_| {})?
+    compile_path_with_overrides_cancellable(path, overrides, NEVER_CANCEL, |_| {})?
         .context("compilation unexpectedly cancelled")
 }
 
@@ -150,14 +153,13 @@ pub fn compile_path_with_overrides(
 ///
 /// Returns an error if the path cannot be resolved, project discovery fails, or locked
 /// dependencies are missing or invalid.
-pub fn compile_path_with_overrides_cancellable<F, P>(
+pub fn compile_path_with_overrides_cancellable<P>(
     path: &Path,
     overrides: &BTreeMap<PathBuf, String>,
-    is_cancelled: F,
+    is_cancelled: &CancellationPredicate,
     mut on_phase: P,
 ) -> anyhow::Result<Option<WorkspaceCompilation>>
 where
-    F: Fn() -> bool,
     P: FnMut(&str),
 {
     if path.is_file() {
@@ -223,19 +225,24 @@ pub fn compile_project_target_with_overrides(
     target: &Target,
     overrides: &BTreeMap<PathBuf, String>,
 ) -> anyhow::Result<WorkspaceCompilation> {
-    compile_project_target_with_overrides_cancellable(project, target, overrides, || false, |_| {})?
-        .context("compilation unexpectedly cancelled")
+    compile_project_target_with_overrides_cancellable(
+        project,
+        target,
+        overrides,
+        NEVER_CANCEL,
+        |_| {},
+    )?
+    .context("compilation unexpectedly cancelled")
 }
 
-fn compile_project_target_with_overrides_cancellable<F, P>(
+fn compile_project_target_with_overrides_cancellable<P>(
     project: &Project,
     target: &Target,
     overrides: &BTreeMap<PathBuf, String>,
-    is_cancelled: F,
+    is_cancelled: &CancellationPredicate,
     mut on_phase: P,
 ) -> anyhow::Result<Option<WorkspaceCompilation>>
 where
-    F: Fn() -> bool,
     P: FnMut(&str),
 {
     #[allow(clippy::too_many_lines)]
@@ -257,6 +264,13 @@ where
         let display_name = relative_display(&project.root, file_path);
         on_phase("frontend_compile");
         let cancel_token = CancellationToken::new();
+
+        // Check external cancellation before starting compiler work
+        if is_cancelled() {
+            cancel_token.cancel();
+            return Ok(None);
+        }
+
         let mut result = compile_single_source_cancellable(
             &target.name,
             &project.root,
@@ -266,7 +280,9 @@ where
             &cancel_token,
         );
 
+        // Check external cancellation after compiler returns
         if is_cancelled() {
+            cancel_token.cancel();
             return Ok(None);
         }
         result.artifact_digest = compute_target_digest(project, target, &result.source_texts, &[]);
@@ -300,12 +316,20 @@ where
     on_phase("frontend_compile");
     let cancel_token = CancellationToken::new();
 
+    // Check external cancellation before starting compiler work
+    if is_cancelled() {
+        cancel_token.cancel();
+        return Ok(None);
+    }
+
     let compilation = {
         let token = cancel_token.clone();
         compile_package_executable_cancellable(sources, &token)
     };
 
+    // Check external cancellation after compiler returns
     if is_cancelled() {
+        cancel_token.cancel();
         return Ok(None);
     }
     let Some(compilation) = compilation else {
@@ -330,6 +354,7 @@ where
     };
     on_phase("mir_lower");
     if is_cancelled() {
+        cancel_token.cancel();
         return Ok(None);
     }
     Ok(Some(lower_hir_bundle(
@@ -869,7 +894,7 @@ fn compile_standalone_file(
 fn compile_standalone_file_cancellable(
     canonical: &Path,
     overrides: &BTreeMap<PathBuf, String>,
-    is_cancelled: impl Fn() -> bool,
+    is_cancelled: &CancellationPredicate,
     mut on_phase: impl FnMut(&str),
 ) -> anyhow::Result<Option<WorkspaceCompilation>> {
     on_phase("discovery");
@@ -891,7 +916,14 @@ fn compile_standalone_file_cancellable(
     if is_cancelled() {
         return Ok(None);
     }
+
     let cancel_token = CancellationToken::new();
+
+    // Check external cancellation before starting compiler work
+    if is_cancelled() {
+        cancel_token.cancel();
+        return Ok(None);
+    }
 
     let result = compile_single_source_cancellable(
         &target_name,
@@ -902,7 +934,9 @@ fn compile_standalone_file_cancellable(
         &cancel_token,
     );
 
+    // Check external cancellation after compiler returns
     if is_cancelled() {
+        cancel_token.cancel();
         return Ok(None);
     }
     Ok(Some(result))

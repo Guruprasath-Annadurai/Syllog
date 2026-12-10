@@ -12,6 +12,7 @@ use std::sync::{Arc, Condvar, Mutex};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use syllog_compiler::CancellationPredicate;
 use syllog_parser::{Ast, Item, Span};
 use syllog_workspace::compile_path_with_overrides_cancellable;
 
@@ -716,10 +717,11 @@ impl LanguageServer {
             return;
         }
         let token_for_cancel = token.clone();
+        let cancel_predicate: &CancellationPredicate = &move || token_for_cancel.is_cancelled();
         let Ok(Some(compilation)) = compile_path_with_overrides_cancellable(
             path,
             &snapshot.documents,
-            move || token_for_cancel.is_cancelled(),
+            cancel_predicate,
             |_| {},
         ) else {
             return;

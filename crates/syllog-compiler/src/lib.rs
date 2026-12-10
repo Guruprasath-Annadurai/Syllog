@@ -57,6 +57,16 @@ impl CancellationToken {
     }
 }
 
+/// A cancellation predicate for cooperative cancellation.
+/// Accepts any callable that returns `true` when cancellation is requested.
+pub type CancellationPredicate = dyn Fn() -> bool + Send + Sync;
+
+/// Checks the cancellation predicate and returns `None` if cancelled.
+#[inline]
+pub fn check_cancelled(cancelled: &CancellationPredicate) -> Option<()> {
+    if cancelled() { None } else { Some(()) }
+}
+
 /// A front-end compilation phase.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
