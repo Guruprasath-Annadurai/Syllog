@@ -14,6 +14,7 @@ env:
   RUST_TOOLCHAIN: 1.88.0
   CARGO_DENY_VERSION: 0.20.2
   CARGO_DENY_TOOLCHAIN: 1.88.0
+  NODE_VERSION: 24.24.0
 
 jobs:
   workspace:
@@ -60,6 +61,11 @@ jobs:
         run: |
           rustup toolchain install "$CARGO_DENY_TOOLCHAIN" --profile minimal
           cargo +"$CARGO_DENY_TOOLCHAIN" install --locked cargo-deny --version "$CARGO_DENY_VERSION"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
 
       - name: Run repository gates
         run: bash scripts/ci.sh
