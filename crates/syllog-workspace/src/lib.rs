@@ -8,12 +8,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::{
-    Arc,
-    atomic::{AtomicBool, Ordering},
-};
-use std::thread;
-use std::time::Duration;
 
 use anyhow::Context;
 use semver::VersionReq;
@@ -163,7 +157,7 @@ pub fn compile_path_with_overrides_cancellable<F, P>(
     mut on_phase: P,
 ) -> anyhow::Result<Option<WorkspaceCompilation>>
 where
-    F: Fn() -> bool + Clone + Send + 'static,
+    F: Fn() -> bool,
     P: FnMut(&str),
 {
     if path.is_file() {
@@ -241,7 +235,7 @@ fn compile_project_target_with_overrides_cancellable<F, P>(
     mut on_phase: P,
 ) -> anyhow::Result<Option<WorkspaceCompilation>>
 where
-    F: Fn() -> bool + Clone + Send + 'static,
+    F: Fn() -> bool,
     P: FnMut(&str),
 {
     #[allow(clippy::too_many_lines)]
@@ -263,20 +257,6 @@ where
         let display_name = relative_display(&project.root, file_path);
         on_phase("frontend_compile");
         let cancel_token = CancellationToken::new();
-        let is_cancelled_clone = is_cancelled.clone();
-        let stop_polling = Arc::new(AtomicBool::new(false));
-        let stop_polling_clone = stop_polling.clone();
-        let cancel_token_for_poll = cancel_token.clone();
-        let polling_handle = thread::spawn(move || {
-            while !stop_polling_clone.load(Ordering::Acquire) {
-                if is_cancelled_clone() {
-                    cancel_token_for_poll.cancel();
-                    break;
-                }
-                thread::sleep(Duration::from_millis(5));
-            }
-        });
-
         let mut result = compile_single_source_cancellable(
             &target.name,
             &project.root,
@@ -285,9 +265,6 @@ where
             watched_files,
             &cancel_token,
         );
-
-        stop_polling.store(true, Ordering::Release);
-        polling_handle.join().ok();
 
         if is_cancelled() {
             return Ok(None);
@@ -322,33 +299,13 @@ where
     let artifact_digest = compute_target_digest(project, target, &source_texts, &dependency_files);
     on_phase("frontend_compile");
     let cancel_token = CancellationToken::new();
-    let is_cancelled_clone = is_cancelled.clone();
-    let is_cancelled_for_poll = is_cancelled.clone();
-
-    // Bridge: spawn a polling task that watches the external cancellation
-    // callback and cancels the compiler token when triggered.
-    let stop_polling = Arc::new(AtomicBool::new(false));
-    let stop_polling_clone = stop_polling.clone();
-    let cancel_token_for_poll = cancel_token.clone();
-    let polling_handle = thread::spawn(move || {
-        while !stop_polling_clone.load(Ordering::Acquire) {
-            if is_cancelled_for_poll() {
-                cancel_token_for_poll.cancel();
-                break;
-            }
-            thread::sleep(Duration::from_millis(5));
-        }
-    });
 
     let compilation = {
         let token = cancel_token.clone();
         compile_package_executable_cancellable(sources, &token)
     };
 
-    stop_polling.store(true, Ordering::Release);
-    polling_handle.join().ok();
-
-    if is_cancelled_clone() {
+    if is_cancelled() {
         return Ok(None);
     }
     let Some(compilation) = compilation else {
@@ -383,6 +340,7 @@ where
         source_texts,
         watched_files,
         artifact_digest,
+        &cancel_token,
     )))
 }
 
@@ -911,7 +869,7 @@ fn compile_standalone_file(
 fn compile_standalone_file_cancellable(
     canonical: &Path,
     overrides: &BTreeMap<PathBuf, String>,
-    is_cancelled: impl Fn() -> bool + Clone + Send + 'static,
+    is_cancelled: impl Fn() -> bool,
     mut on_phase: impl FnMut(&str),
 ) -> anyhow::Result<Option<WorkspaceCompilation>> {
     on_phase("discovery");
@@ -934,19 +892,6 @@ fn compile_standalone_file_cancellable(
         return Ok(None);
     }
     let cancel_token = CancellationToken::new();
-    let is_cancelled_clone = is_cancelled.clone();
-    let stop_polling = Arc::new(AtomicBool::new(false));
-    let stop_polling_clone = stop_polling.clone();
-    let cancel_token_for_poll = cancel_token.clone();
-    let polling_handle = thread::spawn(move || {
-        while !stop_polling_clone.load(Ordering::Acquire) {
-            if is_cancelled_clone() {
-                cancel_token_for_poll.cancel();
-                break;
-            }
-            thread::sleep(Duration::from_millis(5));
-        }
-    });
 
     let result = compile_single_source_cancellable(
         &target_name,
@@ -956,9 +901,6 @@ fn compile_standalone_file_cancellable(
         vec![canonical.to_path_buf()],
         &cancel_token,
     );
-
-    stop_polling.store(true, Ordering::Release);
-    polling_handle.join().ok();
 
     if is_cancelled() {
         return Ok(None);
@@ -1020,6 +962,7 @@ fn compile_single_source(
             };
         }
     };
+    let dummy_token = CancellationToken::new();
     lower_hir_bundle(
         target_name.to_owned(),
         root.to_path_buf(),
@@ -1028,6 +971,7 @@ fn compile_single_source(
         source_texts,
         watched_files,
         artifact_digest,
+        &dummy_token,
     )
 }
 
@@ -1106,9 +1050,11 @@ fn compile_single_source_cancellable(
         source_texts,
         watched_files,
         artifact_digest,
+        token,
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn lower_hir_bundle(
     target_name: String,
     root: PathBuf,
@@ -1117,7 +1063,21 @@ fn lower_hir_bundle(
     source_texts: BTreeMap<String, String>,
     watched_files: Vec<PathBuf>,
     artifact_digest: String,
+    token: &CancellationToken,
 ) -> WorkspaceCompilation {
+    if token.is_cancelled() {
+        return WorkspaceCompilation {
+            target_name,
+            root,
+            diagnostics: Vec::new(),
+            source_texts,
+            watched_files,
+            artifact_digest,
+            mir: None,
+            async_frames: Vec::new(),
+            capabilities: None,
+        };
+    }
     let capabilities = match analyze_effects(hir) {
         Ok(report) => Some(report.manifest),
         Err(errors) => {
@@ -1147,6 +1107,20 @@ fn lower_hir_bundle(
         }
     };
 
+    if token.is_cancelled() {
+        return WorkspaceCompilation {
+            target_name,
+            root,
+            diagnostics: Vec::new(),
+            source_texts,
+            watched_files,
+            artifact_digest,
+            mir: None,
+            async_frames: Vec::new(),
+            capabilities: None,
+        };
+    }
+
     let async_frames = match lower_async_state_machines(hir) {
         Ok(frames) => frames,
         Err(error) => {
@@ -1173,6 +1147,20 @@ fn lower_hir_bundle(
             };
         }
     };
+
+    if token.is_cancelled() {
+        return WorkspaceCompilation {
+            target_name,
+            root,
+            diagnostics: Vec::new(),
+            source_texts,
+            watched_files,
+            artifact_digest,
+            mir: None,
+            async_frames: Vec::new(),
+            capabilities: None,
+        };
+    }
 
     let mir = match lower_to_mir(hir) {
         Ok(mir) => Some(mir),

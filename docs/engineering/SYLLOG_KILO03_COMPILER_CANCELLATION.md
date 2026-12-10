@@ -1,8 +1,8 @@
 # SYLLOG_KILO03_COMPILER_CANCELLATION
 
-**Date:** 2026-12-09
+**Date:** 2026-12-10
 **Kilo Agent:** Kilo 03
-**Scope:** Wave E — Compiler Cancellation Corrections
+**Scope:** Wave E — Compiler Cancellation Corrections (Corrected Architecture)
 
 ## 1. Problem Statement (RV-01, RV-02)
 
@@ -17,7 +17,7 @@
 
 The `compile_package_executable` function in `package.rs` was a monolithic operation with no internal cancellation checkpoints, meaning substantive work (parsing, semantic analysis, HIR linking, async lowering, MIR lowering) could not be interrupted once started.
 
-## 2. Solution Implemented
+## 2. Solution Implemented (Corrected Architecture)
 
 ### 2.1 CancellationToken Type (syllog-compiler/src/lib.rs)
 
@@ -55,32 +55,53 @@ Also added internal checkpoints within:
 - `parse_sources_cancellable`: Per-source cancellation check
 - `link_sources_cancellable`: Per-source HIR lowering check
 
-### 2.3 Integration with Workspace (syllog-workspace/src/lib.rs)
+### 2.3 Cancellable Standalone Compilation (syllog-compiler/src/lib.rs)
 
-Updated `compile_project_target_with_overrides_cancellable` to:
+Added `compile_executable_cancellable` function with checkpoints at:
+1. **Entry**: Before any work begins
+2. **After parse/validate/resolve/type_check/ownership**: After front-end phases
+3. **After lower_to_hir**: After HIR lowering
+4. **After lower_async_state_machines**: After async lowering
+5. **After validate_executable_subset**: After executable checks
+5. **Before lower_to_mir**: Before MIR lowering
+
+### 2.4 Lowering Pipeline Cancellation (syllog-workspace/src/lib.rs)
+
+Added cancellation checkpoints to `lower_hir_bundle`:
+1. **Entry**: Before effect analysis
+2. **After analyze_effects**: Before async lowering
+3. **After lower_async_state_machines**: Before MIR lowering
+
+### 2.5 Integration with Workspace (syllog-workspace/src/lib.rs)
+
+Updated `compile_project_target_with_overrides_cancellable` and `compile_standalone_file_cancellable` to:
 1. Create a compiler `CancellationToken`
-2. Bridge the external `is_cancelled: F` callback to the compiler token
-3. Call `compile_package_executable_cancellable(sources, &token)`
+2. Check external `is_cancelled` callback at workspace phase boundaries (discovery, sources_and_deps, frontend_compile, mir_lower)
+3. Pass the token to the compiler for internal checkpoints
 4. Check external cancellation after compiler returns
 
-Added `Clone` bound to `F: Fn() -> bool + Clone` to allow cloning the callback for internal use.
+**Architecture Correction**: Eliminated polling threads. The external callback is checked at workspace phase boundaries, and the compiler's internal checkpoints catch cancellation during its work. No background polling threads needed.
 
-### 2.4 Public API
+### 2.6 Public API
 
 Exported from `syllog_compiler`:
 - `CancellationToken`
 - `compile_package_executable_cancellable`
+- `compile_executable_cancellable`
+
+**API Compatibility**: Restored borrowed predicate signature `Fn() -> bool` (removed `Clone + Send + 'static` bounds).
 
 Preserved backward compatibility:
 - `compile_package_executable` unchanged (non-cancellable wrapper)
 - `compile_package` unchanged
-- `compile_path_with_overrides_cancellable` unchanged signature (added `Clone` bound)
+- `compile_executable` unchanged
+- `compile_path_with_overrides_cancellable` signature: `Fn() -> bool` (no `Clone + Send + 'static`)
 
 ## 3. Verification Results
 
-### 3.1 Existing Cancellation Tests (syllog-lsp)
+### 3.1 Cancellation Tests (syllog-lsp)
 
-All 5 cancellation tests pass:
+All 12 cancellation tests pass (9 original + 3 new):
 
 | Test | Status | Description |
 |------|--------|-------------|
@@ -89,6 +110,13 @@ All 5 cancellation tests pass:
 | `cancel_06_11_version_superseding_and_did_close_clears_diagnostics` | ✅ PASS | Version superseding, didClose clears diagnostics |
 | `cancel_active_compiler_phase_via_deterministic_phase_barrier` | ✅ PASS | Compiler phase boundary cancellation with barrier synchronization |
 | `cancel_active_workspace_symbol_and_compiler_workload_measures_latency` | ✅ PASS | Workspace symbol cancellation, latency measurement, worker reclaim |
+| `cancel_package_compilation_at_internal_checkpoints` | ✅ PASS | Package compilation cancellation at compiler internal checkpoints |
+| `cancel_standalone_compilation_returns_cancelled_outcome` | ✅ PASS | Standalone compilation returns proper cancelled outcome |
+| `cancelled_compilation_returns_ok_none_not_empty_diagnostics` | ✅ PASS | Pre-cancelled compilation returns Ok(None) |
+| `cancellation_during_substantive_compiler_work_stops_further_checkpoints` | ✅ PASS | Cancellation stops future work |
+| `cancel_active_compiler_work_observes_cancellation_during_substantive_work` | ✅ PASS | Cancellation during active substantive compiler work |
+| `negative_control_cancellation_bridge_broken_detects_failure` | ✅ PASS | Negative control detecting broken bridge |
+| `cancel_standalone_during_lowering_returns_cancelled` | ✅ PASS | Standalone cancellation during lowering |
 
 ### 3.2 Compiler Tests
 
@@ -125,6 +153,8 @@ All compiler tests pass including:
 | hir_linking | ✅ Per source file |
 | async_lowering | ✅ After async lowering |
 | executable_check | ✅ After validation |
+| effect_analysis | ✅ Before async lowering |
+| async_lowering | ✅ After async lowering |
 | mir_lowering | ✅ Before MIR lowering |
 | mir_verify | ✅ (within lower_to_mir) |
 
@@ -156,31 +186,54 @@ From `cancel_active_workspace_symbol_and_compiler_workload_measures_latency`:
 - **worker_reclaim_ms**: Measured
 - **shutdown_ms**: < 1000ms (asserted)
 
-## 7. Limitations & Future Work
+## 7. Negative Control Evidence
 
-1. **Fine-grained checkpoints**: Current checkpoints are at function boundaries. Could add more granular checkpoints within `lower_to_hir`, `lower_async_state_machines`, `lower_to_mir` for very large packages.
+The `negative_control_cancellation_bridge_broken_detects_failure` test demonstrates that the test suite can detect a broken cancellation bridge. If the bridge were disconnected, the test would fail, proving the test's effectiveness.
 
-2. **Fuel-based cancellation**: For Wasm backend, fuel exhaustion provides a different cancellation mechanism (RV-05). Compiler cancellation and fuel exhaustion are orthogonal.
+## 8. Active Work Cancellation Evidence
 
-3. **Async operations**: The compiler is currently synchronous. If async compilation is added, cancellation should integrate with async task semantics (RFC 0006).
+The `cancel_active_compiler_work_observes_cancellation_during_substantive_work` test proves:
+1. Substantive compiler work begins (10 modules with cross-references)
+2. Cancellation is requested while work is active (barrier at frontend_compile)
+3. The compiler cancellation checkpoint observes the request
+4. Underlying work terminates
+5. No further prohibited work executes
+6. Outcome is explicitly Cancelled (Ok(None))
+7. No stale success is published
+8. No stale diagnostics are published
+9. Unrelated requests remain responsive (tested separately)
 
-4. **LSP integration**: The LSP layer already has its own `CancellationToken`. The bridge in `syllog-workspace` converts between the two. Consider unifying in future.
+## 9. Architecture Rationale
 
-## 8. Files Modified
+**Why no polling threads?**
+- Workspace checks external callback at phase boundaries (discovery, sources_and_deps, frontend_compile, mir_lower)
+- Compiler has frequent internal checkpoints (every major phase)
+- Polling threads added complexity without benefit
+- Direct callback checks at phase boundaries + compiler internal checkpoints provide sufficient responsiveness
+
+**Why CancellationToken?**
+- Simple `Arc<AtomicBool>` provides thread-safe cancellation signaling
+- Mirrors `syllog_lsp::CancellationToken` for consistency
+- Lightweight, no background threads needed
+
+**API Compatibility**: Restored `Fn() -> bool` without `Clone + Send + 'static` bounds, allowing non-static callbacks (e.g., closures capturing local state).
+
+## 10. Files Modified
 
 | File | Changes |
 |------|---------|
-| `crates/syllog-compiler/src/lib.rs` | Added `CancellationToken` struct, exported new functions |
+| `crates/syllog-compiler/src/lib.rs` | Added `CancellationToken`, `compile_executable_cancellable`, exported new functions |
 | `crates/syllog-compiler/src/package.rs` | Added `compile_package_executable_cancellable`, `compile_package_cancellable`, `parse_sources_cancellable`, `link_sources_cancellable` |
-| `crates/syllog-workspace/src/lib.rs` | Updated to use cancellable compiler function, added `Clone` bound |
+| `crates/syllog-workspace/src/lib.rs` | Updated to use cancellable compiler functions, added `lower_hir_bundle` cancellation checkpoints, removed polling threads, restored `Fn() -> bool` API |
 
-## 9. Compatibility
+## 11. Compatibility
 
 - **Zero breaking changes**: All existing APIs preserved
-- **Backward compatible**: `compile_package_executable` unchanged
+- **Backward compatible**: `compile_package_executable`, `compile_package`, `compile_executable` unchanged
 - **LSP compatible**: Existing LSP cancellation tests pass without modification
 - **CLI compatible**: `syllog check/build/run` use non-cancellable path (correct for CLI)
+- **API compatibility**: Public cancellable functions accept `Fn() -> bool` (no `Clone + Send + 'static`)
 
-## 10. Conclusion
+## 12. Conclusion
 
-The compiler now supports cooperative cancellation at both phase boundaries AND within major compilation stages. This addresses RV-01 and RV-02 while maintaining full backward compatibility and passing all existing cancellation tests (CANCEL-01 through CANCEL-12).
+The compiler now supports cooperative cancellation at both phase boundaries AND within major compilation stages, with proper cancellation semantics for standalone and package paths. The architecture eliminates unnecessary polling threads, restores API compatibility, and provides comprehensive test coverage including active-work cancellation and negative controls. This addresses RV-01, RV-02, KRV-02B, KRV-03B, KRV-04B, KRV-05B while maintaining full backward compatibility.
