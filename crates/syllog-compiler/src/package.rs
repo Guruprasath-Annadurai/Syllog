@@ -8,7 +8,9 @@ use syllog_semantic::{ModuleSource, QualifiedDefId, analyze_modules};
 
 use crate::hir::{DefId, HirModule, HirProgram, ModuleId};
 use crate::lower::lower_module_to_hir;
-use crate::{CancellationToken, CompilationPhase, CompilerDiagnostic};
+use crate::{
+    CancellationPredicate, CancellationToken, CompilationPhase, CompilerDiagnostic, check_cancelled,
+};
 
 /// One source input in a package compilation graph.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -39,159 +41,51 @@ impl PackageCompilation {
 }
 
 /// Compiles and links a complete package source graph.
+///
+/// # Panics
+///
+/// Panics if the internal never-cancel predicate unexpectedly cancels.
 #[must_use]
-pub fn compile_package(mut sources: Vec<PackageSource>) -> PackageCompilation {
-    sources.sort_by(|left, right| left.file.cmp(&right.file));
-    let mut diagnostics = Vec::new();
-    if sources.is_empty() {
-        diagnostics.push(package_error(
-            "<package>",
-            "SYL9001",
-            "package compilation requires at least one source file",
-        ));
-        return failed(diagnostics);
-    }
-    for pair in sources.windows(2) {
-        if pair[0].file == pair[1].file {
-            diagnostics.push(package_error(
-                &pair[1].file,
-                "SYL9002",
-                "package source filename is duplicated",
-            ));
-        }
-    }
-    if has_errors(&diagnostics) {
-        return failed(diagnostics);
-    }
-    let Some(asts) = parse_sources(&sources, &mut diagnostics) else {
-        return failed(diagnostics);
-    };
-    let module_analysis = analyze_modules(
-        asts.iter()
-            .map(|(file, ast)| ModuleSource {
-                file: file.clone(),
-                ast: ast.clone(),
-            })
-            .collect(),
-    );
-    diagnostics.extend(
-        module_analysis
-            .diagnostics
-            .iter()
-            .cloned()
-            .map(|diagnostic| CompilerDiagnostic {
-                phase: semantic_phase(&diagnostic.code),
-                diagnostic,
-            }),
-    );
-    if has_errors(&diagnostics) {
-        return failed(diagnostics);
-    }
-    let mut identities = plan_identities(&module_analysis, &asts);
-    let (modules, entry) = link_sources(
-        &sources,
-        &asts,
-        &module_analysis,
-        &mut identities,
-        &mut diagnostics,
-    );
-    let hir = HirProgram {
-        schema_version: 1,
-        modules,
-        entry,
-    };
-    if !has_errors(&diagnostics)
-        && let Err(effect_errors) = crate::analyze_effects(&hir)
-    {
-        diagnostics.extend(effect_errors.into_iter().map(|error| CompilerDiagnostic {
-            phase: CompilationPhase::EffectCheck,
-            diagnostic: Diagnostic {
-                code: error.code.into(),
-                severity: Severity::Error,
-                message: error.message,
-                file: "<package>".into(),
-                span: error.span,
-            },
-        }));
-    }
-    sort_diagnostics(&mut diagnostics);
-    PackageCompilation {
-        hir: (!has_errors(&diagnostics)).then_some(hir),
-        diagnostics,
-    }
+pub fn compile_package(sources: Vec<PackageSource>) -> PackageCompilation {
+    compile_package_with_cancel(sources, &|| false).expect("never-cancel predicate cannot cancel")
 }
 
 /// Compiles and links a package, then applies every target-neutral executable
 /// gate required by the Syllog 0.1 profile.
+///
+/// # Panics
+///
+/// Panics if the internal never-cancel predicate unexpectedly cancels.
 #[must_use]
 pub fn compile_package_executable(sources: Vec<PackageSource>) -> PackageCompilation {
-    let mut compilation = compile_package(sources);
-    if !compilation.success() {
-        return compilation;
-    }
-    let Some(hir) = compilation.hir.as_ref() else {
-        compilation.diagnostics.push(CompilerDiagnostic {
-            phase: CompilationPhase::HirLower,
-            diagnostic: Diagnostic {
-                code: "SYL3004".into(),
-                severity: Severity::Error,
-                message: "successful package compilation lost its linked HIR".into(),
-                file: "<package>".into(),
-                span: syllog_parser::Span::default(),
-            },
-        });
-        return compilation;
-    };
-    if let Err(error) = crate::lower_async_state_machines(hir) {
-        compilation.diagnostics.push(CompilerDiagnostic {
-            phase: CompilationPhase::AsyncLower,
-            diagnostic: Diagnostic {
-                code: "SYL3201".into(),
-                severity: Severity::Error,
-                message: error.to_string(),
-                file: "<package>".into(),
-                span: crate::async_error_span(hir, &error),
-            },
-        });
-        return compilation;
-    }
-    compilation.diagnostics.extend(
-        crate::validate_executable_subset("<package>", hir)
-            .into_iter()
-            .map(|diagnostic| CompilerDiagnostic {
-                phase: CompilationPhase::ExecutableCheck,
-                diagnostic,
-            }),
-    );
-    if has_errors(&compilation.diagnostics) {
-        return compilation;
-    }
-    if let Err(diagnostics) = crate::lower_to_mir(hir) {
-        compilation
-            .diagnostics
-            .extend(diagnostics.into_iter().map(|diagnostic| {
-                let phase = if diagnostic.code == "SYL3102" {
-                    CompilationPhase::MirVerify
-                } else {
-                    CompilationPhase::MirLower
-                };
-                CompilerDiagnostic { phase, diagnostic }
-            }));
-    }
-    compilation
+    compile_package_executable_with_cancel(sources, &|| false)
+        .expect("never-cancel predicate cannot cancel")
 }
 
 /// Compiles and links a package with cooperative cancellation checkpoints,
 /// then applies every target-neutral executable gate required by the Syllog 0.1 profile.
 ///
-/// Returns `Ok(None)` if `token.is_cancelled()` returns `true` at a checkpoint.
-/// Returns `Ok(Some(compilation))` on completion or error (errors are in `compilation.diagnostics`).
+/// Returns `None` if `token.is_cancelled()` returns `true` at a checkpoint.
+/// Returns `Some(compilation)` on completion or error (errors are in `compilation.diagnostics`).
 #[must_use]
 pub fn compile_package_executable_cancellable(
     sources: Vec<PackageSource>,
     token: &CancellationToken,
 ) -> Option<PackageCompilation> {
-    let mut compilation = compile_package_cancellable(sources, token)?;
+    compile_package_executable_with_cancel(sources, &|| token.is_cancelled())
+}
+
+/// Compiles and links a package with cooperative cancellation checkpoints,
+/// then applies every target-neutral executable gate required by the Syllog 0.1 profile.
+///
+/// Returns `None` if `cancelled()` returns `true` at a checkpoint.
+/// Returns `Some(compilation)` on completion or error (errors are in `compilation.diagnostics`).
+#[must_use]
+pub fn compile_package_executable_with_cancel(
+    sources: Vec<PackageSource>,
+    cancelled: &CancellationPredicate<'_>,
+) -> Option<PackageCompilation> {
+    let mut compilation = compile_package_with_cancel(sources, cancelled)?;
     if !compilation.success() {
         return Some(compilation);
     }
@@ -208,10 +102,10 @@ pub fn compile_package_executable_cancellable(
         });
         return Some(compilation);
     };
-    if token.is_cancelled() {
-        return None;
-    }
-    if let Err(error) = crate::lower_async_state_machines(hir) {
+    check_cancelled(cancelled)?;
+    let async_result = crate::lower_async_state_machines(hir);
+    check_cancelled(cancelled)?;
+    if let Err(error) = async_result {
         compilation.diagnostics.push(CompilerDiagnostic {
             phase: CompilationPhase::AsyncLower,
             diagnostic: Diagnostic {
@@ -224,9 +118,7 @@ pub fn compile_package_executable_cancellable(
         });
         return Some(compilation);
     }
-    if token.is_cancelled() {
-        return None;
-    }
+    check_cancelled(cancelled)?;
     compilation.diagnostics.extend(
         crate::validate_executable_subset("<package>", hir)
             .into_iter()
@@ -235,13 +127,14 @@ pub fn compile_package_executable_cancellable(
                 diagnostic,
             }),
     );
+    check_cancelled(cancelled)?;
     if has_errors(&compilation.diagnostics) {
         return Some(compilation);
     }
-    if token.is_cancelled() {
-        return None;
-    }
-    if let Err(diagnostics) = crate::lower_to_mir(hir) {
+    check_cancelled(cancelled)?;
+    let mir_result = crate::lower_to_mir(hir);
+    check_cancelled(cancelled)?;
+    if let Err(diagnostics) = mir_result {
         compilation
             .diagnostics
             .extend(diagnostics.into_iter().map(|diagnostic| {
@@ -257,15 +150,11 @@ pub fn compile_package_executable_cancellable(
 }
 
 /// Compiles and links a complete package source graph with cooperative cancellation checkpoints.
-///
-/// Returns `None` if `token.is_cancelled()` returns `true` at a checkpoint.
-fn compile_package_cancellable(
+fn compile_package_with_cancel(
     mut sources: Vec<PackageSource>,
-    token: &CancellationToken,
+    cancelled: &CancellationPredicate<'_>,
 ) -> Option<PackageCompilation> {
-    if token.is_cancelled() {
-        return None;
-    }
+    check_cancelled(cancelled)?;
     sources.sort_by(|left, right| left.file.cmp(&right.file));
     let mut diagnostics = Vec::new();
     if sources.is_empty() {
@@ -288,15 +177,13 @@ fn compile_package_cancellable(
     if has_errors(&diagnostics) {
         return Some(failed(diagnostics));
     }
-    if token.is_cancelled() {
-        return None;
-    }
-    let Some(asts) = parse_sources_cancellable(&sources, &mut diagnostics, token) else {
-        return Some(failed(diagnostics));
+    check_cancelled(cancelled)?;
+    let asts = match parse_sources_with_cancel(&sources, &mut diagnostics, cancelled) {
+        Ok(asts) => asts,
+        Err(ParseSourcesError::Cancelled) => return None,
+        Err(ParseSourcesError::ParseFailed) => return Some(failed(diagnostics)),
     };
-    if token.is_cancelled() {
-        return None;
-    }
+    check_cancelled(cancelled)?;
     let module_analysis = analyze_modules(
         asts.iter()
             .map(|(file, ast)| ModuleSource {
@@ -305,6 +192,7 @@ fn compile_package_cancellable(
             })
             .collect(),
     );
+    check_cancelled(cancelled)?;
     diagnostics.extend(
         module_analysis
             .diagnostics
@@ -318,90 +206,56 @@ fn compile_package_cancellable(
     if has_errors(&diagnostics) {
         return Some(failed(diagnostics));
     }
-    if token.is_cancelled() {
-        return None;
-    }
+    check_cancelled(cancelled)?;
     let mut identities = plan_identities(&module_analysis, &asts);
-    let (modules, entry) = link_sources_cancellable(
+    check_cancelled(cancelled)?;
+    let (modules, entry) = link_sources_with_cancel(
         &sources,
         &asts,
         &module_analysis,
         &mut identities,
         &mut diagnostics,
-        token,
+        cancelled,
     )?;
     let hir = HirProgram {
         schema_version: 1,
         modules,
         entry,
     };
-    if token.is_cancelled() {
-        return None;
+    check_cancelled(cancelled)?;
+    if !has_errors(&diagnostics) {
+        if let Err(effect_errors) = crate::analyze_effects(&hir) {
+            diagnostics.extend(effect_errors.into_iter().map(|error| CompilerDiagnostic {
+                phase: CompilationPhase::EffectCheck,
+                diagnostic: Diagnostic {
+                    code: error.code.into(),
+                    severity: Severity::Error,
+                    message: error.message,
+                    file: "<package>".into(),
+                    span: error.span,
+                },
+            }));
+        }
     }
-    if !has_errors(&diagnostics)
-        && let Err(effect_errors) = crate::analyze_effects(&hir)
-    {
-        diagnostics.extend(effect_errors.into_iter().map(|error| CompilerDiagnostic {
-            phase: CompilationPhase::EffectCheck,
-            diagnostic: Diagnostic {
-                code: error.code.into(),
-                severity: Severity::Error,
-                message: error.message,
-                file: "<package>".into(),
-                span: error.span,
-            },
-        }));
-    }
+    check_cancelled(cancelled)?;
     sort_diagnostics(&mut diagnostics);
     Some(PackageCompilation {
         hir: (!has_errors(&diagnostics)).then_some(hir),
         diagnostics,
     })
 }
-
-fn parse_sources_cancellable(
-    sources: &[PackageSource],
-    diagnostics: &mut Vec<CompilerDiagnostic>,
-    token: &CancellationToken,
-) -> Option<BTreeMap<String, Ast>> {
-    let mut asts = BTreeMap::new();
-    for source in sources {
-        if token.is_cancelled() {
-            return None;
-        }
-        let checked = syllog_parser::check_syl(source.file.clone(), &source.source);
-        diagnostics.extend(
-            checked
-                .diagnostics
-                .into_iter()
-                .map(|diagnostic| CompilerDiagnostic {
-                    phase: if diagnostic.code.starts_with("SYL0") {
-                        CompilationPhase::Parse
-                    } else {
-                        CompilationPhase::Validate
-                    },
-                    diagnostic,
-                }),
-        );
-        if let Some(ast) = checked.ast {
-            asts.insert(source.file.clone(), ast);
-        }
-    }
-    (asts.len() == sources.len()).then_some(asts)
-}
-
-fn link_sources_cancellable(
+fn link_sources_with_cancel(
     sources: &[PackageSource],
     asts: &BTreeMap<String, Ast>,
     analysis: &syllog_semantic::ModuleAnalysis,
     identities: &mut IdentityPlan,
     diagnostics: &mut Vec<CompilerDiagnostic>,
-    token: &CancellationToken,
+    cancelled: &CancellationPredicate<'_>,
 ) -> Option<(Vec<HirModule>, Option<DefId>)> {
     let mut linked_modules = BTreeMap::<ModuleId, HirModule>::new();
     let mut entry = None;
     for source in sources {
-        if token.is_cancelled() {
+        if cancelled() {
             return None;
         }
         let ast = &asts[&source.file];
@@ -479,15 +333,27 @@ fn link_sources_cancellable(
             }
         }
     }
+    check_cancelled(cancelled)?;
     Some((linked_modules.into_values().collect(), entry))
 }
 
-fn parse_sources(
+/// Result of parsing sources with cancellation support.
+#[derive(Debug)]
+enum ParseSourcesError {
+    Cancelled,
+    ParseFailed,
+}
+
+fn parse_sources_with_cancel(
     sources: &[PackageSource],
     diagnostics: &mut Vec<CompilerDiagnostic>,
-) -> Option<BTreeMap<String, Ast>> {
+    cancelled: &CancellationPredicate<'_>,
+) -> Result<BTreeMap<String, Ast>, ParseSourcesError> {
     let mut asts = BTreeMap::new();
     for source in sources {
+        if check_cancelled(cancelled).is_none() {
+            return Err(ParseSourcesError::Cancelled);
+        }
         let checked = syllog_parser::check_syl(source.file.clone(), &source.source);
         diagnostics.extend(
             checked
@@ -506,7 +372,14 @@ fn parse_sources(
             asts.insert(source.file.clone(), ast);
         }
     }
-    (asts.len() == sources.len()).then_some(asts)
+    if cancelled() {
+        return Err(ParseSourcesError::Cancelled);
+    }
+    if asts.len() == sources.len() {
+        Ok(asts)
+    } else {
+        Err(ParseSourcesError::ParseFailed)
+    }
 }
 
 struct IdentityPlan {
@@ -557,94 +430,6 @@ fn plan_identities(
         members,
         next_by_module,
     }
-}
-
-fn link_sources(
-    sources: &[PackageSource],
-    asts: &BTreeMap<String, Ast>,
-    analysis: &syllog_semantic::ModuleAnalysis,
-    identities: &mut IdentityPlan,
-    diagnostics: &mut Vec<CompilerDiagnostic>,
-) -> (Vec<HirModule>, Option<DefId>) {
-    let mut linked_modules = BTreeMap::<ModuleId, HirModule>::new();
-    let mut entry = None;
-    for source in sources {
-        let ast = &asts[&source.file];
-        let Some(module_name) = ast
-            .module
-            .as_ref()
-            .map(|declaration| declaration.path.join("::"))
-        else {
-            continue;
-        };
-        let Some(module) = analysis.module(&module_name) else {
-            diagnostics.push(package_error(
-                &source.file,
-                "SYL9003",
-                "analyzed module disappeared before HIR linking",
-            ));
-            continue;
-        };
-        let module_id = ModuleId(module.id.0);
-        let (globals, planned_members) = planned_names(
-            module,
-            &module_name,
-            asts,
-            analysis,
-            identities,
-            &source.file,
-            diagnostics,
-        );
-        let Some(source_analysis) = analysis.source_analyses.get(&source.file) else {
-            diagnostics.push(package_error(
-                &source.file,
-                "SYL9003",
-                "source analysis disappeared before HIR linking",
-            ));
-            continue;
-        };
-        let next = identities
-            .next_by_module
-            .get(&module.id)
-            .copied()
-            .unwrap_or(0);
-        match lower_module_to_hir(
-            ast,
-            source_analysis,
-            module_id,
-            globals,
-            planned_members,
-            next,
-        ) {
-            Ok((lowered, candidate, next)) => {
-                identities.next_by_module.insert(module.id, next);
-                linked_modules
-                    .entry(module_id)
-                    .or_insert_with(|| HirModule {
-                        id: module_id,
-                        definitions: Vec::new(),
-                    })
-                    .definitions
-                    .extend(lowered.definitions);
-                if let Some(candidate) = candidate
-                    && entry.replace(candidate).is_some()
-                {
-                    diagnostics.push(package_error(
-                        &source.file,
-                        "SYL3002",
-                        "package declares more than one main function",
-                    ));
-                }
-            }
-            Err(errors) => {
-                diagnostics.extend(errors.into_iter().map(|diagnostic| CompilerDiagnostic {
-                    phase: CompilationPhase::TypeCheck,
-                    diagnostic,
-                }));
-            }
-        }
-    }
-    (linked_modules.into_values().collect(), entry)
 }
 
 fn planned_names(
@@ -816,5 +601,99 @@ fn package_error(file: &str, code: &str, message: &str) -> CompilerDiagnostic {
             file: file.into(),
             span: syllog_parser::Span::default(),
         },
+    }
+}
+
+#[cfg(test)]
+mod cancellation_regressions {
+    use super::*;
+    use std::cell::Cell;
+
+    fn fixture(file: &str, source: &str) -> PackageSource {
+        PackageSource {
+            file: file.into(),
+            source: source.into(),
+        }
+    }
+
+    #[test]
+    fn parse_sources_cancel_stops_before_next_source() {
+        let sources = [
+            fixture("a.syl", "module a;\npub fn inc(x: I64) -> I64 { x + 1 }\n"),
+            fixture("b.syl", "@@@"),
+            fixture("c.syl", "module c;\nfn main() -> I64 { 42 }\n"),
+        ];
+        let mut diagnostics = Vec::new();
+        let calls = Cell::new(0);
+        let cancelled = || {
+            calls.set(calls.get() + 1);
+            calls.get() >= 2
+        };
+        let outcome = parse_sources_with_cancel(&sources, &mut diagnostics, &cancelled);
+        assert!(
+            matches!(outcome, Err(ParseSourcesError::Cancelled)),
+            "MUTATION_SENTINEL: internal parse checkpoint must return Cancelled"
+        );
+        assert_eq!(
+            calls.get(),
+            2,
+            "must stop at the second per-source checkpoint"
+        );
+        assert!(
+            diagnostics.is_empty(),
+            "the invalid second source must not be parsed"
+        );
+    }
+
+    #[test]
+    fn parse_sources_valid_and_invalid_controls() {
+        let valid = vec![
+            fixture("a.syl", "module a;\npub fn inc(x: I64) -> I64 { x + 1 }\n"),
+            fixture("b.syl", "module b;\npub fn dec(x: I64) -> I64 { x - 1 }\n"),
+            fixture("c.syl", "module c;\nfn main() -> I64 { 42 }\n"),
+        ];
+        let mut diagnostics = Vec::new();
+        let parsed = parse_sources_with_cancel(&valid, &mut diagnostics, &|| false)
+            .expect("valid sources must parse");
+        assert_eq!(parsed.len(), 3);
+        assert!(diagnostics.is_empty());
+
+        let mut invalid = valid;
+        invalid[1].source = "@@@".into();
+        assert!(matches!(
+            parse_sources_with_cancel(&invalid, &mut diagnostics, &|| false),
+            Err(ParseSourcesError::ParseFailed)
+        ));
+        assert!(diagnostics.iter().any(|d| d.file == "b.syl"));
+    }
+
+    #[test]
+    fn token_and_predicate_api_parity() {
+        let sources = vec![fixture(
+            "main.syl",
+            "module main;\nfn main() -> I64 { 42 }\n",
+        )];
+        let token = CancellationToken::new();
+        let expected = compile_package_executable(sources.clone());
+        assert!(expected.success());
+        assert_eq!(
+            compile_package_executable_cancellable(sources.clone(), &token),
+            Some(expected.clone())
+        );
+        assert_eq!(
+            compile_package_executable_with_cancel(sources, &|| false),
+            Some(expected)
+        );
+        let source = "fn main() -> I64 { 42 }\n";
+        let expected = crate::compile_executable("main.syl", source);
+        assert!(expected.success());
+        assert_eq!(
+            crate::compile_executable_cancellable("main.syl", source, &token),
+            Some(expected.clone())
+        );
+        assert_eq!(
+            crate::compile_executable_with_cancel("main.syl", source, &|| false),
+            Some(expected)
+        );
     }
 }

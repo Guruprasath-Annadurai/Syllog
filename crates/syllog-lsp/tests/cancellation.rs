@@ -1024,3 +1024,49 @@ fn cancel_standalone_during_lowering_returns_cancelled() {
         "cancelled standalone compilation must return Ok(None)"
     );
 }
+
+#[test]
+fn api_compatibility_borrowed_non_sync_callback() {
+    use std::cell::Cell;
+    use syllog_workspace::compile_path_with_overrides_cancellable;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let src_path = tmp.path().join("compat.syl");
+    std::fs::write(&src_path, "fn main() -> I64 { 42 }\n").unwrap();
+
+    // Use a borrowed non-Sync callback with Cell<bool>
+    // This callback captures a non-Sync Cell<bool>
+    let cancelled = Cell::new(false);
+    let is_cancelled = || cancelled.get();
+
+    // This should compile and work - the callback captures a non-Sync Cell
+    let res = compile_path_with_overrides_cancellable(
+        &src_path,
+        &std::collections::BTreeMap::new(),
+        is_cancelled,
+        |_| {},
+    );
+
+    assert!(
+        res.unwrap().is_some(),
+        "non-cancelled compilation with borrowed non-Sync callback must succeed"
+    );
+
+    // Test cancellation with a separate callback
+    let cancelled2 = Cell::new(false);
+    let is_cancelled2 = || cancelled2.get();
+
+    // Run synchronously (no thread) to avoid Send requirement
+    cancelled2.set(true);
+    let res = compile_path_with_overrides_cancellable(
+        &src_path,
+        &std::collections::BTreeMap::new(),
+        is_cancelled2,
+        |_| {},
+    );
+
+    assert!(
+        res.unwrap().is_none(),
+        "cancelled compilation with borrowed non-Sync callback must return Ok(None)"
+    );
+}
